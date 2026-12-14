@@ -1,0 +1,159 @@
+"""Shared state for the swarm, with compare-and-swap commits.
+
+Every write names the revision it was based on (``parent_rev``). If anyone
+else committed in between, the write fails with :class:`Conflict` and the
+caller re-reads and retries. On the Hugging Face Hub this is
+``HfApi.create_commit(parent_commit=...)``; locally it is a lock file plus a
+revision counter, which is what the tests and CPU smoke runs use.
+"""
+
+from __future__ import annotations
+
+import fcntl
+import json
+import os
+import shutil
+import tempfile
+from dataclasses import dataclass, field
+from pathlib import Path
+
+STATE_FILE = "swarm.json"
+
+
+class Conflict(Exception):
+    """Someone else committed since the revision we read."""
+
+
+@dataclass
+class Snapshot:
+    state: dict
+    rev: str | None
+    files: set[str] = field(default_factory=set)
+
+
+class Store:
+    def read(self) -> Snapshot: ...
+
+    def download(self, paths: list[str], rev: str) -> dict[str, str]:
+        """Fetch repo files at ``rev``; returns {repo_path: local_path}."""
+        ...
+
+    def commit(self, state: dict, parent_rev: str | None, files: dict[str, str] | None = None,
+               message: str = "") -> str:
+        """Write state (+ files {repo_path: local_path}) atomically. Returns the new rev."""
+        ...
+
+    @property
+    def url(self) -> str: ...
+
+
+def open_store(target: str, token: str | None = None) -> Store:
+    """``file:///abs/dir`` -> LocalStore, anything else -> HubStore(repo_id)."""
+    if target.startswith("file://"):
+        return LocalStore(target[len("file://"):])
+    return HubStore(target, token=token)
+
+
+class LocalStore(Store):
+    def __init__(self, root: str):
+        self.root = Path(root)
+        (self.root / "tree").mkdir(parents=True, exist_ok=True)
+        self._lock_path = self.root / ".lock"
+
+    @property
+    def url(self) -> str:
+        return f"file://{self.root}"
+
+    def _locked(self):
+        f = open(self._lock_path, "a+")
+        fcntl.flock(f, fcntl.LOCK_EX)
+        return f
+
+    def _rev(self) -> str | None:
+        p = self.root / "HEAD"
+        return p.read_text().strip() if p.exists() else None
+
+    def read(self) -> Snapshot:
+        with self._locked():
+            rev = self._rev()
+            sp = self.root / "tree" / STATE_FILE
+            state = json.loads(sp.read_text()) if sp.exists() else {}
+            files = {str(p.relative_to(self.root / "tree")) for p in (self.root / "tree").rglob("*") if p.is_file()}
+            return Snapshot(state, rev, files)
+
+    def download(self, paths, rev):
+        with self._locked():
+            if self._rev() != rev:
+                raise Conflict(f"local store moved past {rev}")
+            out_dir = Path(tempfile.mkdtemp(prefix="gpu-swarm-dl-"))
+            out = {}
+            for p in paths:
+                dst = out_dir / p
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(self.root / "tree" / p, dst)
+                out[p] = str(dst)
+            return out
+
+    def commit(self, state, parent_rev, files=None, message=""):
+        with self._locked():
+            if self._rev() != parent_rev:
+                raise Conflict(f"expected {parent_rev}, store is at {self._rev()}")
+            for repo_path, local in (files or {}).items():
+                dst = self.root / "tree" / repo_path
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                tmp = dst.with_suffix(dst.suffix + ".tmp")
+                shutil.copy2(local, tmp)
+                os.replace(tmp, dst)
+            (self.root / "tree" / STATE_FILE).write_text(json.dumps(state, indent=2))
+            new = str(int(parent_rev or 0) + 1)
+            (self.root / "HEAD").write_text(new)
+            with open(self.root / "log.txt", "a") as log:
+                log.write(f"{new}\t{message}\n")
+            return new
+
+
+class HubStore(Store):
+    def __init__(self, repo_id: str, token: str | None = None, private: bool = True):
+        from huggingface_hub import HfApi
+
+        self.repo_id = repo_id
+        self.token = token or os.environ.get("HF_TOKEN")
+        self.api = HfApi(token=self.token)
+        self.api.create_repo(repo_id, private=private, exist_ok=True)
+
+    @property
+    def url(self) -> str:
+        return f"https://huggingface.co/{self.repo_id}"
+
+    def read(self) -> Snapshot:
+        from huggingface_hub import hf_hub_download
+
+        info = self.api.model_info(self.repo_id, files_metadata=False)
+        files = {s.rfilename for s in (info.siblings or [])}
+        state = {}
+        if STATE_FILE in files:
+            p = hf_hub_download(self.repo_id, STATE_FILE, revision=info.sha, token=self.token)
+            state = json.loads(Path(p).read_text())
+        return Snapshot(state, info.sha, files)
+
+    def download(self, paths, rev):
+        from huggingface_hub import hf_hub_download
+
+        return {p: hf_hub_download(self.repo_id, p, revision=rev, token=self.token) for p in paths}
+
+    def commit(self, state, parent_rev, files=None, message=""):
+        from huggingface_hub import CommitOperationAdd
+        from huggingface_hub.utils import HfHubHTTPError
+
+        ops = [CommitOperationAdd(path_in_repo=rp, path_or_fileobj=lp) for rp, lp in (files or {}).items()]
+        ops.append(CommitOperationAdd(path_in_repo=STATE_FILE,
+                                      path_or_fileobj=json.dumps(state, indent=2).encode()))
+        try:
+            info = self.api.create_commit(self.repo_id, ops, commit_message=message or "swarm update",
+                                          parent_commit=parent_rev)
+        except HfHubHTTPError as e:
+            head = self.api.model_info(self.repo_id).sha
+            if head != parent_rev:
+                raise Conflict(f"hub moved from {parent_rev} to {head}") from e
+            raise
+        return info.oid

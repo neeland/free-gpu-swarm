@@ -1,0 +1,30 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "gpu-swarm"
+version = "0.1.0"
+description = "Split one training run across free GPU tiers (Kaggle, Colab, Lightning, Paperspace) with async DiLoCo over the Hugging Face Hub, tracked in W&B."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+  "huggingface_hub>=0.25",
+  "wandb>=0.17",
+  "safetensors>=0.4",
+]
+
+[project.optional-dependencies]
+train = ["torch>=2.1", "transformers>=4.44", "datasets>=2.20", "accelerate>=0.33"]
+lightning = ["lightning-sdk"]
+kaggle = ["kaggle>=1.6"]
+dev = ["pytest>=8", "torch>=2.1"]
+
+[project.scripts]
+gpu-swarm = "gpu_swarm.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/gpu_swarm"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
