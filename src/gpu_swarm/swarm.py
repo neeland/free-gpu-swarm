@@ -162,6 +162,9 @@ class Swarm:
         self.gpu = platforms.gpu_label()
         self.name = config.worker_name or f"{self.platform}-{socket.gethostname()[:12]}-{uuid.uuid4().hex[:4]}"
         budget = config.budget_s if config.budget_s is not None else platforms.spec(self.platform).default_budget_s
+        if os.environ.get("GPU_SWARM_BUDGET_S"):  # hard cap set by `gpu-swarm acquire`
+            cap = float(os.environ["GPU_SWARM_BUDGET_S"])
+            budget = cap if budget is None else min(budget, cap)
         start = float(os.environ.get("GPU_SWARM_SESSION_START", config.clock()))
         self.deadline = None if budget is None else start + budget - config.exit_margin_s
         self.store: Store | None = None

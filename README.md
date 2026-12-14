@@ -41,7 +41,7 @@ gpu-swarm doctor
 
 # 1. CPU smoke test with no quota used and nothing uploaded
 gpu-swarm launch -m gpu_swarm.examples.tiny_lm --target file:///tmp/swarm-smoke \
-  --max-steps 4 --micro-batch 1 --global-batch 1 --seq-len 64 --sync-steps 2 --wandb-project ""
+  --max-steps 4 --micro-batch 1 --global-batch 1 --seq-len 64 --sync-steps 2 --shuffle-buffer 50 --wandb-project ""
 gpu-swarm status file:///tmp/swarm-smoke
 
 # 2. Start workers, all with the SAME --target
@@ -58,6 +58,27 @@ The built-in example continues pretraining **SmolLM2-135M on raw FineWeb** (`sam
 which is real, noisy web text. To use your own model, see
 [`skill/gpu-swarm/references/api.md`](skill/gpu-swarm/references/api.md): it takes four calls
 (`join`, `tick`, `log`, `leave`).
+
+## Find and acquire compute, share any job
+
+```bash
+gpu-swarm avail                       # per backend: signed in, quota/balance, can it start a GPU
+gpu-swarm acquire --on kaggle,colab,lightning --max-hours 2 --gpus colab=A100,L4,T4 -- <gpu-swarm command>
+```
+
+`acquire` tries each backend's accelerators in fallback order, runs the command, and **always** stops
+the machine. It sets a provider-side max runtime where one exists, plus a local watchdog and a
+`finally: stop`.
+
+For work that isn't training, `gpu-swarm map` spreads a list of items over every acquired GPU using a
+work queue on the HF Hub. Items are claimed by compare-and-swap commit. A worker that dies has its
+items requeued when the lease expires. Outputs land in `outputs/<id>/`.
+
+```bash
+gpu-swarm map create you/img2mesh --inputs imgs/*.png --setup "pip install -q my3d" --run "my3d {input} -o {out}"
+gpu-swarm acquire --on kaggle,colab -- map work you/img2mesh
+gpu-swarm map status you/img2mesh && gpu-swarm map fetch you/img2mesh --out results/
+```
 
 ## Claude Code skill
 
@@ -100,12 +121,14 @@ src/gpu_swarm/swarm.py        async DiLoCo: join / tick / sync / leave, outer st
 src/gpu_swarm/store.py        HF Hub + local stores with compare-and-swap commits
 src/gpu_swarm/platforms.py    platform detection, session budgets, GPU info
 src/gpu_swarm/secrets.py      Kaggle/Colab secret stores -> env
-src/gpu_swarm/cli.py          doctor, status, stop, resume, launch, kaggle, lightning
+src/gpu_swarm/compute.py      avail / acquire backends: local, Kaggle, Colab, Lightning (+ ZeroGPU, Paperspace status)
+src/gpu_swarm/jobs.py         map: Hub work queue with leases, retries, outputs
+src/gpu_swarm/cli.py          doctor, avail, acquire, map, status, stop, resume, launch, kaggle, lightning
 src/gpu_swarm/examples/       tiny_lm: SmolLM2-135M on FineWeb
 notebooks/swarm_worker.ipynb  one notebook for Kaggle / Colab / Paperspace / Lightning
 spaces/zerogpu_eval/          Gradio Space that samples the latest global model
 skill/gpu-swarm/              Claude Code skill
-tests/                        3 concurrent workers converge on a toy problem, CAS, budgets
+tests/                        3 concurrent DiLoCo workers converge; queue: no double work, dead-worker requeue, retries
 ```
 
 ## License

@@ -53,8 +53,6 @@ def build(a, out: Path) -> Path:
         "kernel_sources": [],
         "model_sources": [],
     }
-    if a.machine_shape:
-        meta["machine_shape"] = a.machine_shape
     (out / "kernel-metadata.json").write_text(json.dumps(meta, indent=2))
     return out
 
@@ -69,11 +67,12 @@ def push(a) -> int:
     if not shutil.which("kaggle"):
         print("kaggle CLI not found: pip install kaggle, and put your API token in ~/.kaggle/kaggle.json")
         return 1
-    cmd = ["kaggle", "kernels", "push", "-p", str(out)]
+    cmd = ["kaggle", "kernels", "push", "-p", str(out), "--accelerator", a.accelerator,
+           "-t", str(int(a.max_hours * 3600))]
     print("+", shlex.join(cmd))
     rc = subprocess.call(cmd)
     if rc == 0:
         print(f"\nRunning at https://www.kaggle.com/code/{a.slug}\n"
               "First time only: open it, Add-ons > Secrets, attach HF_TOKEN + WANDB_API_KEY, "
-              "set Accelerator to 'GPU T4 x2', then 'Save Version' (or push again).")
+              "then push again.")
     return rc

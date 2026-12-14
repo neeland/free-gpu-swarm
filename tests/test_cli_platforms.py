@@ -17,7 +17,7 @@ def test_detect():
 
 def test_kaggle_kernel_build(tmp_path):
     class A:
-        slug, src, script, machine_shape = "me/worker", "git+https://x/y", None, "NvidiaTeslaT4"
+        slug, src, script = "me/worker", "git+https://x/y", None
         args = ["--target", "me/repo"]
     build(A, tmp_path)
     meta = json.loads((tmp_path / "kernel-metadata.json").read_text())

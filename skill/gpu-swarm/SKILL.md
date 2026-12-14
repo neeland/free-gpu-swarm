@@ -1,6 +1,6 @@
 ---
 name: gpu-swarm
-description: Split one training run across several free GPU tiers at once (Kaggle 2xT4, Colab T4, Lightning AI T4/A10G, Paperspace M4000, plus HF ZeroGPU for eval) using async DiLoCo, with the Hugging Face Hub as the shared parameter server and Weights & Biases for tracking. Use when the user wants to train on free/borrowed GPUs, combine GPUs from different providers, run a training job that outlives a 12-hour notebook session, or launch, watch or stop workers in a gpu-swarm run.
+description: Find, acquire and share GPUs across Kaggle (2xT4), Colab (T4 to H100 on compute units), Lightning AI, Paperspace and local, plus HF ZeroGPU for eval. It does two things. It splits one training run across all of them with async DiLoCo, using the Hugging Face Hub as the parameter server and W&B for tracking. It also shares a non-training batch job (e.g. image-to-3D on N images) through a work queue on the HF Hub. Use when the user asks what compute is available, wants a GPU, wants to train on free/borrowed GPUs or combine providers, wants a job spread over several machines, or wants to launch, watch or stop gpu-swarm workers.
 ---
 
 # gpu-swarm
@@ -20,9 +20,41 @@ Workers can join and leave at any time and run at different speeds. Losing a ses
 the work done since its last sync. Each W&B run is one worker session, and all runs share
 `group=<repo name>` with x-axis `swarm/global_tokens`.
 
+## Compute: see it, get it, always release it
+
+- `gpu-swarm avail` shows each backend: signed in?, quota or balance (Colab CU balance and burn rate), and
+  whether it can start a GPU. `can_start=unknown` until probed. `--probe` really starts and stops the
+  cheapest GPU, which can cost credits, so **ask the user before probing**.
+- `gpu-swarm acquire --on kaggle,colab,lightning --max-hours 2 -- <gpu-swarm command>` starts a GPU on each
+  backend in parallel. It tries accelerators in fallback order (Colab `H100,A100,L4,T4`, Lightning
+  `L4,A10G,T4`, Kaggle `NvidiaTeslaT4`=T4 x2), which `--gpus colab=L4,T4` overrides. It runs the command
+  there and **always** stops the machine. Every backend gets a provider-side max runtime (Kaggle `-t`,
+  Lightning `max_runtime`), a local watchdog, and a `finally: stop`. Colab compute units cost real money,
+  so confirm with the user before acquiring Colab A100/H100. Use `--dry-run` to show the plan first.
+- Peculiarities seen in practice: Colab must list the `auth/colaboratory` scope in `colab whoami`. If it
+  doesn't, run `colab logout` and sign in again with every consent box ticked. A Colab 503 means no capacity,
+  or the ToS hasn't been accepted in a browser, so move on to the next GPU. The Kaggle CLI 2.x needs `six`
+  and can use `~/.kaggle/access_token`. For Lightning use `Teamspace(name='general')`, because owner/user
+  lookups return 403. Free-tier Lightning returns 403 "verified payment method" on start until the user
+  adds a payment method.
+
+## Non-training jobs: `gpu-swarm map`
+
+```
+gpu-swarm map create you/img2mesh-job --inputs imgs/*.png \
+    --setup "pip install -q my-3d-pkg" --run "python -m my_3d_pkg {input} --out {out}"
+gpu-swarm acquire --on kaggle,colab -- map work you/img2mesh-job    # plus `gpu-swarm map work ...` locally
+gpu-swarm map status you/img2mesh-job ; gpu-swarm map fetch you/img2mesh-job --out results/
+```
+Items are claimed by CAS commit and a lease is renewed while one runs. Results go to
+`outputs/<id>/` in the same commit that marks the item done. If a worker dies, its lease expires and
+another worker picks the item up. After `--max-attempts` failures the item is marked `failed`, and
+`map requeue` puts it back. Placeholders: `{input} {out} {id} {args} {arg_<key>}`. Use `--items x.jsonl`
+for items that have no file.
+
 ## Requirements (bare minimum)
 - `HF_TOKEN` with **write** scope, `WANDB_API_KEY`. Set them in each platform's secret store
-  (`gpu-swarm doctor` prints where). Never paste keys into notebooks that get committed or published.
+  (`gpu-swarm doctor` prints where). Locally they can also come from `./.env` or `$GPU_SWARM_ENV_FILE`. Never paste keys into notebooks that get committed or published.
 - The shared repo is created private on first join.
 
 ## Workflow for Claude
@@ -34,12 +66,13 @@ the work done since its last sync. Each W&B run is one worker session, and all r
    optimizer step on **every rank**, `swarm.log({...})`, and `swarm.leave(raw_model)`. Pass the
    *unwrapped* model (not DDP-wrapped, not `torch.compile`d).
 3. **Smoke test on CPU** against a local store before using any GPU quota:
-   `gpu-swarm launch -m gpu_swarm.examples.tiny_lm --target file:///tmp/swarm-smoke --max-steps 4 --micro-batch 1 --global-batch 1 --seq-len 64 --sync-steps 2 --wandb-project ""`
+   `gpu-swarm launch -m gpu_swarm.examples.tiny_lm --target file:///tmp/swarm-smoke --max-steps 4 --micro-batch 1 --global-batch 1 --seq-len 64 --sync-steps 2 --shuffle-buffer 50 --wandb-project ""`
    then `gpu-swarm status file:///tmp/swarm-smoke`.
 4. **Launch workers**, all with the same `--target user/repo`:
-   - Kaggle (headless, from the terminal): `gpu-swarm kaggle --slug <kaggle-user>/swarm-worker -- --target user/repo`.
-     The first time, the user must attach the secrets and choose *GPU T4 x2* in the Kaggle UI.
-   - Lightning: `gpu-swarm lightning --machine T4 -- --target user/repo` (needs `lightning login`).
+   - Easiest: `gpu-swarm acquire --on kaggle,colab,lightning -- launch -m gpu_swarm.examples.tiny_lm --target user/repo`.
+   - Kaggle alone: `gpu-swarm kaggle --slug <kaggle-user>/swarm-worker -- --target user/repo`. The first
+     time, the user must attach the HF_TOKEN/WANDB_API_KEY secrets to the kernel in the Kaggle UI.
+   - Lightning alone: `gpu-swarm lightning --machine T4 -- --target user/repo` (needs `lightning login`).
    - Colab / Paperspace: the user opens `notebooks/swarm_worker.ipynb` and runs it. Claude can't click
      "Run all" for them unless it has a browser tool and permission to use it.
    - Local GPU: `gpu-swarm launch -m gpu_swarm.examples.tiny_lm --target user/repo`.

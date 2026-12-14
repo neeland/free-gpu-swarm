@@ -34,7 +34,7 @@ class Snapshot:
 class Store:
     def read(self) -> Snapshot: ...
 
-    def download(self, paths: list[str], rev: str) -> dict[str, str]:
+    def download(self, paths: list[str], rev: str, strict: bool = True) -> dict[str, str]:
         """Fetch repo files at ``rev``; returns {repo_path: local_path}."""
         ...
 
@@ -47,15 +47,16 @@ class Store:
     def url(self) -> str: ...
 
 
-def open_store(target: str, token: str | None = None) -> Store:
+def open_store(target: str, token: str | None = None, state_file: str = STATE_FILE) -> Store:
     """``file:///abs/dir`` -> LocalStore, anything else -> HubStore(repo_id)."""
     if target.startswith("file://"):
-        return LocalStore(target[len("file://"):])
-    return HubStore(target, token=token)
+        return LocalStore(target[len("file://"):], state_file=state_file)
+    return HubStore(target, token=token, state_file=state_file)
 
 
 class LocalStore(Store):
-    def __init__(self, root: str):
+    def __init__(self, root: str, state_file: str = STATE_FILE):
+        self.state_file = state_file
         self.root = Path(root)
         (self.root / "tree").mkdir(parents=True, exist_ok=True)
         self._lock_path = self.root / ".lock"
@@ -76,14 +77,14 @@ class LocalStore(Store):
     def read(self) -> Snapshot:
         with self._locked():
             rev = self._rev()
-            sp = self.root / "tree" / STATE_FILE
+            sp = self.root / "tree" / self.state_file
             state = json.loads(sp.read_text()) if sp.exists() else {}
             files = {str(p.relative_to(self.root / "tree")) for p in (self.root / "tree").rglob("*") if p.is_file()}
             return Snapshot(state, rev, files)
 
-    def download(self, paths, rev):
+    def download(self, paths, rev, strict: bool = True):
         with self._locked():
-            if self._rev() != rev:
+            if strict and self._rev() != rev:
                 raise Conflict(f"local store moved past {rev}")
             out_dir = Path(tempfile.mkdtemp(prefix="gpu-swarm-dl-"))
             out = {}
@@ -104,7 +105,7 @@ class LocalStore(Store):
                 tmp = dst.with_suffix(dst.suffix + ".tmp")
                 shutil.copy2(local, tmp)
                 os.replace(tmp, dst)
-            (self.root / "tree" / STATE_FILE).write_text(json.dumps(state, indent=2))
+            (self.root / "tree" / self.state_file).write_text(json.dumps(state, indent=2))
             new = str(int(parent_rev or 0) + 1)
             (self.root / "HEAD").write_text(new)
             with open(self.root / "log.txt", "a") as log:
@@ -113,9 +114,10 @@ class LocalStore(Store):
 
 
 class HubStore(Store):
-    def __init__(self, repo_id: str, token: str | None = None, private: bool = True):
+    def __init__(self, repo_id: str, token: str | None = None, private: bool = True, state_file: str = STATE_FILE):
         from huggingface_hub import HfApi
 
+        self.state_file = state_file
         self.repo_id = repo_id
         self.token = token or os.environ.get("HF_TOKEN")
         self.api = HfApi(token=self.token)
@@ -131,12 +133,12 @@ class HubStore(Store):
         info = self.api.model_info(self.repo_id, files_metadata=False)
         files = {s.rfilename for s in (info.siblings or [])}
         state = {}
-        if STATE_FILE in files:
-            p = hf_hub_download(self.repo_id, STATE_FILE, revision=info.sha, token=self.token)
+        if self.state_file in files:
+            p = hf_hub_download(self.repo_id, self.state_file, revision=info.sha, token=self.token)
             state = json.loads(Path(p).read_text())
         return Snapshot(state, info.sha, files)
 
-    def download(self, paths, rev):
+    def download(self, paths, rev, strict: bool = True):  # Hub keeps history: any rev is readable
         from huggingface_hub import hf_hub_download
 
         return {p: hf_hub_download(self.repo_id, p, revision=rev, token=self.token) for p in paths}
@@ -146,7 +148,7 @@ class HubStore(Store):
         from huggingface_hub.utils import HfHubHTTPError
 
         ops = [CommitOperationAdd(path_in_repo=rp, path_or_fileobj=lp) for rp, lp in (files or {}).items()]
-        ops.append(CommitOperationAdd(path_in_repo=STATE_FILE,
+        ops.append(CommitOperationAdd(path_in_repo=self.state_file,
                                       path_or_fileobj=json.dumps(state, indent=2).encode()))
         try:
             info = self.api.create_commit(self.repo_id, ops, commit_message=message or "swarm update",

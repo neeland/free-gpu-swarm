@@ -36,6 +36,7 @@ def parse(argv=None):
     p.add_argument("--budget-hours", type=float, default=None, help="override this platform's session budget")
     p.add_argument("--max-steps", type=int, default=None, help="local step cap (smoke tests)")
     p.add_argument("--precision", default="auto", choices=["auto", "no", "fp16", "bf16"])
+    p.add_argument("--shuffle-buffer", type=int, default=10_000, help="streaming shuffle buffer (docs)")
     p.add_argument("--min-chars", type=int, default=200, help="drop documents shorter than this")
     return p.parse_args(argv)
 
@@ -100,7 +101,7 @@ def main(argv=None):
     # Each worker session reads its own random slice of the stream.
     seed = int(hashlib.sha256(f"{swarm.name}{time.time()}".encode()).hexdigest()[:8], 16)
     ds = load_dataset(a.dataset, a.dataset_config, split="train", streaming=True)
-    ds = ds.shuffle(seed=seed, buffer_size=10_000)
+    ds = ds.shuffle(seed=seed, buffer_size=a.shuffle_buffer)
     ds = split_dataset_by_node(ds, rank=acc.process_index, world_size=world)
     blocks = token_blocks(ds, tok, a.seq_len, a.min_chars)
 
@@ -140,3 +141,11 @@ def main(argv=None):
 
 if __name__ == "__main__":
     main()
+    # pyarrow's static destructors can deadlock at exit after HF streaming (seen on macOS). The
+    # final sync is already committed, so exit hard instead of hanging (and billing) forever.
+    import os
+    import sys
+
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os._exit(0)
