@@ -39,7 +39,8 @@ BOOTSTRAP = '''\
 import os, subprocess, sys, time
 os.environ.setdefault("GPU_SWARM_SESSION_START", str(time.time()))
 os.environ["GPU_SWARM_BUDGET_S"] = {budget!r}
-subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", {src!r}])
+if not os.environ.get("GPU_SWARM_SKIP_INSTALL"):  # set it on images that already have gpu-swarm
+    subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", {src!r}])
 from gpu_swarm import load_secrets
 print("gpu-swarm secrets:", load_secrets(), flush=True)
 rc = subprocess.call([sys.executable, "-m", "gpu_swarm.cli"] + {args!r})
@@ -169,8 +170,10 @@ class Colab(Backend):
         if rate and float(rate.group(1)) > 0:
             quota += f" (burning {rate.group(1)}/h now)"
         _, sess = _run(["colab", "sessions"])
-        active = 0 if "No active sessions" in sess else len([l for l in sess.splitlines() if l.strip()])
-        st = Status("colab", True, quota, "unknown", f"{active} active session(s)" if active else "")
+        # lines look like: "[name] gpu-... | Hardware: A100 | ..."
+        running = re.findall(r"^\s*\[([^\]]+)\].*?Hardware:\s*([\w-]+)", sess, re.M)
+        st = Status("colab", True, quota, "unknown",
+                    ("active: " + ", ".join(f"{n} ({hw})" for n, hw in running)) if running else "")
         if bal and float(bal.group(1)) <= 0:
             st.can_start, st.note = "no", "no compute units left (free-tier GPUs are notebook-only)"
         if probe and st.can_start != "no":
@@ -188,15 +191,51 @@ class Colab(Backend):
                 return "yes", [gpu], ""
         return "no", [], _short(out)
 
-    def acquire(self, args, max_hours, accelerators, log, src=DEFAULT_SRC, dry_run=False):
+    # `colab exec` calls are kept short. The worker runs detached on the VM and we poll its log, so a
+    # dropped exec connection (or exec's no-output timeout) never kills or orphans the job.
+    LAUNCH = """import os, subprocess, sys
+os.makedirs("/content/gswarm", exist_ok=True)
+open("/content/gswarm/worker.py", "w").write({script!r})
+p = subprocess.Popen([sys.executable, "-u", "/content/gswarm/worker.py"], stdout=open("/content/gswarm/log", "ab"),
+                     stderr=subprocess.STDOUT, start_new_session=True, env=dict(os.environ))
+open("/content/gswarm/pid", "w").write(str(p.pid))
+print("__GSWARM_STARTED__", p.pid)
+"""
+    POLL = """import os
+pid = int(open("/content/gswarm/pid").read())
+try:  # liveness FIRST, then read the log, so the final poll can't miss the last lines
+    os.kill(pid, 0); alive = True
+except ProcessLookupError:
+    alive = False
+if alive:
+    try:
+        if os.waitpid(pid, os.WNOHANG)[0] == pid:  # our own child (same kernel) and it exited
+            alive = False
+    except ChildProcessError:
+        try:
+            alive = open(f"/proc/{{pid}}/stat").read().split()[2] != "Z"
+        except OSError:
+            pass  # no /proc: trust kill(0)
+data = open("/content/gswarm/log", "rb").read() if os.path.exists("/content/gswarm/log") else b""
+print(data[{offset}:].decode("utf-8", "replace"), end="")
+print("\\n__GSWARM__", "alive" if alive else "done", len(data))
+"""
+
+    def _exec(self, name, code, env_args=(), timeout=300):
+        f = Path(tempfile.mkdtemp(prefix="gpu-swarm-colab-")) / "cell.py"
+        f.write_text(code)
+        return _run(["colab", "exec", "-s", name, "-f", str(f), "--timeout", "120", *env_args], timeout=timeout)
+
+    def acquire(self, args, max_hours, accelerators, log, src=DEFAULT_SRC, dry_run=False, poll_s=60):
         secrets = _secret_env()
-        script = Path(tempfile.mkdtemp(prefix="gpu-swarm-colab-")) / "worker.py"
-        script.write_text(bootstrap_script(args, max_hours, src))
+        launch = self.LAUNCH.format(script=bootstrap_script(args, max_hours, src))
         env_args = [a for k, v in secrets.items() for a in ("--env", f"{k}={v}")]
+        red = list(secrets.values())
         for gpu in accelerators or self.accelerators:
             name = f"gswarm-{uuid.uuid4().hex[:6]}"
             if dry_run:
-                log(f"[colab] would: colab new -s {name} --gpu {gpu}; colab exec -f {script}; colab stop -s {name}")
+                log(f"[colab] would: colab new -s {name} --gpu {gpu}; start worker detached; poll log every "
+                    f"{poll_s}s; colab stop -s {name} (at exit or after {max_hours} h)")
                 return 0
             log(f"[colab] requesting {gpu} ...")
             rc, out = _run(["colab", "new", "-s", name, "--gpu", gpu], timeout=600)
@@ -204,14 +243,38 @@ class Colab(Backend):
                 log(f"[colab] {gpu} unavailable: {_short(out)}")
                 _run(["colab", "stop", "-s", name], timeout=120)  # in case it half-started
                 continue
-            log(f"[colab] got {gpu} as session {name}; max runtime {max_hours} h")
+            log(f"[colab] got {gpu} as session {name}; hard stop in {max_hours} h")
             try:
-                return _stream(["colab", "exec", "-s", name, "-f", str(script), "--timeout", "0", *env_args],
-                               log, f"[colab:{gpu}]", max_hours * 3600, list(secrets.values()))
+                rc, out = self._exec(name, launch, env_args)
+                if "__GSWARM_STARTED__" not in out:
+                    log(f"[colab:{gpu}] launch failed: {_short(_redact(out, red), 400)}")
+                    return 1
+                return self._follow(name, gpu, max_hours, poll_s, log, red)
             finally:
                 rc, out = _run(["colab", "stop", "-s", name], timeout=180)
                 log(f"[colab] stopped {name}" if rc == 0 else f"[colab] WARNING stop failed, run `colab stop -s {name}`: {out}")
         log("[colab] no accelerator available")
+        return 1
+
+    def _follow(self, name, gpu, max_hours, poll_s, log, red):
+        deadline, offset, failures = time.time() + max_hours * 3600, 0, 0
+        while time.time() < deadline:
+            time.sleep(poll_s)
+            rc, out = self._exec(name, self.POLL.format(offset=offset))
+            m = re.search(r"__GSWARM__ (done|alive) (\d+)", out)
+            if not m:
+                failures += 1
+                log(f"[colab:{gpu}] poll failed ({failures}/10): {_short(out)}")
+                if failures >= 10:
+                    return 1
+                continue
+            failures = 0
+            for line in out[: m.start()].rstrip("\n").splitlines():
+                log(f"[colab:{gpu}] {_redact(line, red)}")
+            offset = int(m.group(2))
+            if m.group(1) == "done":
+                return 0
+        log(f"[colab:{gpu}] max runtime reached")
         return 1
 
 

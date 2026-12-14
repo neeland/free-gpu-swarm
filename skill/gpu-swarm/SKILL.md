@@ -32,7 +32,7 @@ the work done since its last sync. Each W&B run is one worker session, and all r
   Lightning `max_runtime`), a local watchdog, and a `finally: stop`. Colab compute units cost real money,
   so confirm with the user before acquiring Colab A100/H100. Use `--dry-run` to show the plan first.
 - Peculiarities seen in practice: Colab must list the `auth/colaboratory` scope in `colab whoami`. If it
-  doesn't, run `colab logout` and sign in again with every consent box ticked. A Colab 503 means no capacity,
+  doesn't, run `colab logout` and sign in again with every consent box ticked. `colab exec` gives up after 30 s with no output, and `colab ssh` needs a local ~/.ssh key. That's why acquire starts the worker detached on the VM and polls its log with short execs: a dropped connection never kills or orphans the job. A Colab 503 means no capacity,
   or the ToS hasn't been accepted in a browser, so move on to the next GPU. The Kaggle CLI 2.x needs `six`
   and can use `~/.kaggle/access_token`. For Lightning use `Teamspace(name='general')`, because owner/user
   lookups return 403. Free-tier Lightning returns 403 "verified payment method" on start until the user
