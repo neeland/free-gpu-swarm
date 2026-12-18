@@ -4,7 +4,7 @@
 |---|---|---|---|---|---|
 | Kaggle | 2× T4 16 GB | ~30 GPU-h/week | 12 h (budget 11.5 h) | **Main worker.** Both GPUs via accelerate DDP | `gpu-swarm kaggle --slug you/swarm-worker -- --target …` or the notebook |
 | Google Colab | T4 16 GB | dynamic, not guaranteed | 12 h, ~90 min idle timeout | Worker | `notebooks/swarm_worker.ipynb` |
-| Lightning AI | T4 / A10G | ~15–22 credits/mo (~22 T4-h) | sleeps after 4 h idle (budget 3 h) | Worker (A10G uses bf16) | `gpu-swarm lightning --machine T4 -- --target …` |
+| Lightning AI | L40S / L4 / T4 | Pro org billing (or free ~15–22 cr/mo) | sleeps after 4 h idle (budget 3 h) | Worker (L40S/L4 use bf16) | `gpu-swarm acquire --on lightning --gpus lightning=L40S,L4,T4 -- ...` |
 | Paperspace Gradient | Quadro M4000 8 GB | unlisted, often full | 6 h (budget 5.5 h) | Slow worker: fp32, use `--micro-batch 2` | notebook |
 | HF ZeroGPU | RTX PRO 6000 48 GB | 5 min/day, 60 s per call | — | **Eval/demo only** | `spaces/zerogpu_eval` |
 

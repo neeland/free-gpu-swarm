@@ -27,16 +27,16 @@ the work done since its last sync. Each W&B run is one worker session, and all r
   cheapest GPU, which can cost credits, so **ask the user before probing**.
 - `gpu-swarm acquire --on kaggle,colab,lightning --max-hours 2 -- <gpu-swarm command>` starts a GPU on each
   backend in parallel. It tries accelerators in fallback order (Colab `H100,A100,L4,T4`, Lightning
-  `L4,A10G,T4`, Kaggle `NvidiaTeslaT4`=T4 x2), which `--gpus colab=L4,T4` overrides. It runs the command
+  `L40S,L4,T4`, Kaggle `NvidiaTeslaT4`=T4 x2), which `--gpus colab=L4,T4` overrides. It runs the command
   there and **always** stops the machine. Every backend gets a provider-side max runtime (Kaggle `-t`,
   Lightning `max_runtime`), a local watchdog, and a `finally: stop`. Colab compute units cost real money,
   so confirm with the user before acquiring Colab A100/H100. Use `--dry-run` to show the plan first.
 - Peculiarities seen in practice: Colab must list the `auth/colaboratory` scope in `colab whoami`. If it
   doesn't, run `colab logout` and sign in again with every consent box ticked. `colab exec` gives up after 30 s with no output, and `colab ssh` needs a local ~/.ssh key. That's why acquire starts the worker detached on the VM and polls its log with short execs: a dropped connection never kills or orphans the job. A Colab 503 means no capacity,
-  or the ToS hasn't been accepted in a browser, so move on to the next GPU. The Kaggle CLI 2.x needs `six`
-  and can use `~/.kaggle/access_token`. For Lightning use `Teamspace(name='general')`, because owner/user
-  lookups return 403. Free-tier Lightning returns 403 "verified payment method" on start until the user
-  adds a payment method.
+  or the ToS hasn't been accepted in a browser, so move on to the next GPU (`L4` at ~2.73 CU/hr is a reliable fast fallback when A100 returns 503; Colab Pro allows 1 concurrent GPU session). The Kaggle CLI 2.x needs `six`
+  and can use `~/.kaggle/access_token`. For Lightning use `Teamspace(name='general')` (or set `LIGHTNING_TEAMSPACE`), because owner/user
+  lookups return 403 (`this login can't act on its owner's account`). On default `lightning-public-prod`, `A10G` and `A100` may be rejected (`does not offer lit-a10g`/`lit-a100`); use `L40S`, `L4`, `T4` (or `A100_40GB`/`H100` where offered). If a Lightning Pro subscriber still sees `403: Free-tier users must have a verified payment method` or `400: insufficient balance`, check `lightning auth status`, `lightning organization list`, and `lightning teamspace list` to verify the CLI is signed into the Pro email/org (otherwise `lightning logout && lightning login` or set `LIGHTNING_TEAMSPACE`).
+- Note for `gpu-swarm map --run`: the template uses Python `str.format`, so avoid literal `{}` in inline Python one-liners—dispatch to a script with `--id {id} --out {out} --args {args}`.
 
 ## Non-training jobs: `gpu-swarm map`
 

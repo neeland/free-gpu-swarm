@@ -371,27 +371,40 @@ class Kaggle(Backend):
 
 class Lightning(Backend):
     name = "lightning"
-    accelerators = ["L4", "A10G", "T4"]
+    accelerators = ["L40S", "L4", "T4"]
 
     def __init__(self, teamspace: str = "general"):
         self.teamspace = os.environ.get("LIGHTNING_TEAMSPACE", teamspace)
 
     def avail(self, probe=False):
+        who_note = ""
         if shutil.which("lightning"):
             rc, out = _run(["lightning", "auth", "status"])
             if rc != 0 or "User ID" not in out:
                 return Status("lightning", False, note="run `lightning login`")
+            u = re.search(r"User\s+(\S+)", out)
+            em = re.search(r"Email\s+(\S+)", out)
+            if u or em:
+                who_note = f"signed in as {u.group(1) if u else '?'} ({em.group(1) if em else '?'}); "
         elif not (os.environ.get("LIGHTNING_USER_ID") and os.environ.get("LIGHTNING_API_KEY")):
             return Status("lightning", False, note="install the lightning CLI and `lightning login`")
         try:
             import lightning_sdk  # noqa: F401
         except ImportError:
             return Status("lightning", True, "?", "unknown", "pip install lightning-sdk to acquire")
-        st = Status("lightning", True, "free tier ~15-22 credits/month (balance not exposed by the SDK)", "unknown",
-                    f"teamspace '{self.teamspace}'")
+        st = Status(
+            "lightning",
+            True,
+            "plan/balance not exposed by SDK (Pro uses org/teamspace billing; free ~15-22 cr/mo)",
+            "unknown",
+            f"{who_note}teamspace '{self.teamspace}'",
+        )
         try:
             from lightning_sdk import Teamspace
 
+            all_ts = [t.name for t in Teamspace.list()] if hasattr(Teamspace, "list") else []
+            if all_ts:
+                st.note += f" (visible: {', '.join(all_ts)})"
             names = {s for s in Teamspace(name=self.teamspace).secrets} if hasattr(Teamspace, "secrets") else set()
             missing = [k for k in SECRET_NAMES if k not in names]
             if missing:
@@ -452,13 +465,19 @@ class Lightning(Backend):
             log(f"[lightning] would start studio {name} on {accelerators or self.accelerators}, run worker, stop")
             return 0
         studio = self._studio(name)
+        started = False
+        saw_billing_err = False
         try:
             for acc in accelerators or self.accelerators:
                 try:
                     log(f"[lightning] starting {acc} (max_runtime {max_hours} h) ...")
                     studio.start(getattr(Machine, acc), max_runtime=int(max_hours * 3600))
+                    started = True
                 except Exception as e:  # noqa: BLE001
-                    log(f"[lightning] {acc} unavailable: {_short(str(e))}")
+                    msg = _short(str(e))
+                    log(f"[lightning] {acc} unavailable: {msg}")
+                    if "payment method" in msg.lower() or "insufficient" in msg.lower():
+                        saw_billing_err = True
                     continue
                 watchdog = threading.Timer(max_hours * 3600, studio.stop)
                 watchdog.start()
@@ -467,13 +486,26 @@ class Lightning(Backend):
                     return 0
                 finally:
                     watchdog.cancel()
+            if saw_billing_err:
+                log(
+                    f"[lightning] hint: teamspace '{self.teamspace}' reported free-tier/billing block. "
+                    "Check `lightning auth status`, `lightning organization list`, and `lightning teamspace list`; "
+                    "if you upgraded to Lightning Pro under another account/org, run `lightning logout && lightning login` "
+                    "or set LIGHTNING_TEAMSPACE=<pro-teamspace>."
+                )
             return 1
         finally:
-            try:
-                studio.stop()
-                log(f"[lightning] stopped {name}")
-            except Exception as e:  # noqa: BLE001
-                log(f"[lightning] WARNING could not stop {name}: {e}; stop it in the web UI")
+            if started:
+                try:
+                    studio.stop()
+                    log(f"[lightning] stopped {name}")
+                except Exception as e:  # noqa: BLE001
+                    log(f"[lightning] WARNING could not stop {name}: {e}; stop it in the web UI")
+            else:
+                try:
+                    studio.delete()
+                except Exception:  # noqa: BLE001
+                    pass
 
 
 # ---------------------------------------------------------------- report-only backends
