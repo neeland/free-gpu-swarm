@@ -150,12 +150,23 @@ class HubStore(Store):
         ops = [CommitOperationAdd(path_in_repo=rp, path_or_fileobj=lp) for rp, lp in (files or {}).items()]
         ops.append(CommitOperationAdd(path_in_repo=self.state_file,
                                       path_or_fileobj=json.dumps(state, indent=2).encode()))
-        try:
-            info = self.api.create_commit(self.repo_id, ops, commit_message=message or "swarm update",
-                                          parent_commit=parent_rev)
-        except HfHubHTTPError as e:
-            head = self.api.model_info(self.repo_id).sha
-            if head != parent_rev:
-                raise Conflict(f"hub moved from {parent_rev} to {head}") from e
-            raise
-        return info.oid
+        import random
+        import time
+
+        # Many workers commit to one repo. If another worker's commit landed first, that is a Conflict and the caller
+        # re-reads and tries again. If one is still in progress (409), or the Hub is briefly unwell (429, 5xx),
+        # wait a growing, random while and try the same commit again, instead of the worker dying.
+        for attempt in range(8):
+            try:
+                info = self.api.create_commit(self.repo_id, ops, commit_message=message or "swarm update",
+                                              parent_commit=parent_rev)
+                return info.oid
+            except HfHubHTTPError as e:
+                head = self.api.model_info(self.repo_id).sha
+                if head != parent_rev:
+                    raise Conflict(f"hub moved from {parent_rev} to {head}") from e
+                status = getattr(getattr(e, "response", None), "status_code", None)
+                if status in (409, 429, 500, 502, 503, 504) and attempt < 7:
+                    time.sleep(min(30.0, 2.0 ** attempt) * (0.5 + random.random()))
+                    continue
+                raise
