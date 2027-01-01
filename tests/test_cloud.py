@@ -7,10 +7,10 @@ from gpu_swarm.catalog import SOURCES
 
 
 def test_train_src_makes_valid_pep508_specs(tmp_path):
-    assert compute._train_src("git+https://github.com/x/gpu-swarm") == "gpu-swarm[train] @ git+https://github.com/x/gpu-swarm"
+    assert compute._train_src("git+https://github.com/x/gpu-swarm") == "free-gpu-swarm[train] @ git+https://github.com/x/gpu-swarm"
     assert compute._train_src("gpu-swarm") == "gpu-swarm[train]"
     assert compute._train_src("gpu-swarm[train]==0.2") == "gpu-swarm[train]==0.2"
-    assert compute._train_src(str(tmp_path)) == f"gpu-swarm[train] @ file://{tmp_path}"
+    assert compute._train_src(str(tmp_path)) == f"free-gpu-swarm[train] @ file://{tmp_path}"
 
 
 def test_new_backends_registered_and_paid_ones_need_allow_paid():
@@ -71,7 +71,7 @@ def test_modal_app_is_valid_python_without_secret_values(monkeypatch):
     monkeypatch.setenv("HF_TOKEN", "hf_secret")
     src = cloud.Modal().app_source(["H100", "A100-80GB"], 30, "git+https://github.com/x/gpu-swarm")
     ast.parse(src)
-    assert "hf_secret" not in src and "timeout=86400" in src and "gpu-swarm[train] @ git+" in src
+    assert "hf_secret" not in src and "timeout=86400" in src and "free-gpu-swarm[train] @ git+" in src
 
 
 def test_ssh_hosts_and_dry_run(monkeypatch, tmp_path):
@@ -91,3 +91,31 @@ def test_catalog_routes_point_at_real_backends():
         assert kind in ("native", "skypilot", "agent"), s
         if kind == "native":
             assert target in compute.BACKENDS, s
+
+
+def test_free_by_default_never_plans_or_falls_back_onto_paid_gpus():
+    sts = {n: compute.Status(n, True, can_start="yes") for n in ("colab", "runpod", "vast")}
+    p = compute.plan(["colab", "runpod", "vast"], statuses=sts)
+    assert [(a.backend, a.accelerator, a.accelerators, a.paid) for a in p.allocations] == [("colab", "T4", ["T4"], False)]
+    assert {s["backend"] for s in p.skipped} == {"runpod", "vast"}
+    # asking for a paid Colab GPU without --allow-paid is refused, not silently billed
+    p = compute.plan(["colab"], statuses=sts, accelerators_map={"colab": ["A100"]})
+    assert not p.allocations and "only paid" in p.skipped[0]["reason"]
+    # with --allow-paid and a budget, the compute units are priced and counted against it
+    p = compute.plan(["colab"], statuses=sts, allow_paid=True, budget_usd=5, max_hours=1)
+    a = p.allocations[0]
+    assert a.accelerator == "A100" and a.paid and 0 < a.est_usd <= 5
+
+
+def test_free_only_filters_acquire_targets():
+    names, accs, dropped = compute.free_only(["kaggle", "colab", "runpod"], {"colab": ["A100", "T4"]})
+    assert names == ["kaggle", "colab"] and accs["colab"] == ["T4"]
+    assert any("runpod" in d for d in dropped) and any("A100" in d for d in dropped)
+
+
+def test_allow_paid_env_default(monkeypatch):
+    from gpu_swarm import cli
+
+    assert not cli.allow_paid_default()
+    monkeypatch.setenv("GPU_SWARM_ALLOW_PAID", "1")
+    assert cli.allow_paid_default()

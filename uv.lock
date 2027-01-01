@@ -1498,6 +1498,90 @@ wheels = [
 ]
 
 [[package]]
+name = "free-gpu-swarm"
+version = "0.1.0"
+source = { editable = "." }
+dependencies = [
+    { name = "huggingface-hub" },
+    { name = "safetensors" },
+    { name = "wandb" },
+]
+
+[package.optional-dependencies]
+clouds = [
+    { name = "kaggle", version = "1.7.4.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
+    { name = "kaggle", version = "2.2.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
+    { name = "lightning-sdk" },
+    { name = "modal", version = "1.6.4", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
+    { name = "modal", version = "1.7.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
+    { name = "six" },
+    { name = "skypilot" },
+    { name = "vastai" },
+]
+dev = [
+    { name = "pytest" },
+    { name = "torch", version = "2.14.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
+    { name = "torch", version = "2.16.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
+]
+kaggle = [
+    { name = "kaggle", version = "1.7.4.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
+    { name = "kaggle", version = "2.2.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
+    { name = "six" },
+]
+lightning = [
+    { name = "lightning-sdk" },
+]
+modal = [
+    { name = "modal", version = "1.6.4", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
+    { name = "modal", version = "1.7.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
+]
+skypilot = [
+    { name = "skypilot" },
+]
+train = [
+    { name = "accelerate", version = "1.15.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
+    { name = "accelerate", version = "1.16.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
+    { name = "datasets" },
+    { name = "numpy", version = "2.2.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
+    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version == '3.11.*'" },
+    { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
+    { name = "torch", version = "2.14.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
+    { name = "torch", version = "2.16.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
+    { name = "transformers", version = "5.20.2", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
+    { name = "transformers", version = "5.27.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
+]
+vast = [
+    { name = "vastai" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "accelerate", marker = "extra == 'train'", specifier = ">=0.33" },
+    { name = "datasets", marker = "extra == 'train'", specifier = ">=2.20" },
+    { name = "huggingface-hub", specifier = ">=0.25" },
+    { name = "kaggle", marker = "extra == 'clouds'", specifier = ">=1.6" },
+    { name = "kaggle", marker = "extra == 'kaggle'", specifier = ">=1.6" },
+    { name = "lightning-sdk", marker = "extra == 'clouds'" },
+    { name = "lightning-sdk", marker = "extra == 'lightning'" },
+    { name = "modal", marker = "extra == 'clouds'" },
+    { name = "modal", marker = "extra == 'modal'" },
+    { name = "numpy", marker = "extra == 'train'", specifier = ">=1.24" },
+    { name = "pytest", marker = "extra == 'dev'", specifier = ">=8" },
+    { name = "safetensors", specifier = ">=0.4" },
+    { name = "six", marker = "extra == 'clouds'" },
+    { name = "six", marker = "extra == 'kaggle'" },
+    { name = "skypilot", marker = "extra == 'clouds'" },
+    { name = "skypilot", marker = "extra == 'skypilot'" },
+    { name = "torch", marker = "extra == 'dev'", specifier = ">=2.1" },
+    { name = "torch", marker = "extra == 'train'", specifier = ">=2.1" },
+    { name = "transformers", marker = "extra == 'train'", specifier = ">=4.44" },
+    { name = "vastai", marker = "extra == 'clouds'" },
+    { name = "vastai", marker = "extra == 'vast'" },
+    { name = "wandb", specifier = ">=0.17" },
+]
+provides-extras = ["train", "lightning", "kaggle", "vast", "modal", "skypilot", "clouds", "dev"]
+
+[[package]]
 name = "frozenlist"
 version = "1.8.0"
 source = { registry = "https://pypi.org/simple" }
@@ -1626,90 +1710,6 @@ sdist = { url = "https://files.pythonhosted.org/packages/77/cd/9be253869fc42e764
 wheels = [
     { url = "https://files.pythonhosted.org/packages/6c/c0/a98505f18594f1bce828bb159cec0fcf9860562f1a2c85913409fc8f3d9e/fsspec-2026.9.0-py3-none-any.whl", hash = "sha256:8dd6e646e99ea382bd85f97a45e6b526a442d79423a7dc673f1e2756d05fcb5f", size = 221738, upload-time = "2026-09-18T17:50:41.341Z" },
 ]
-
-[[package]]
-name = "gpu-swarm"
-version = "0.1.0"
-source = { editable = "." }
-dependencies = [
-    { name = "huggingface-hub" },
-    { name = "safetensors" },
-    { name = "wandb" },
-]
-
-[package.optional-dependencies]
-clouds = [
-    { name = "kaggle", version = "1.7.4.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
-    { name = "kaggle", version = "2.2.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
-    { name = "lightning-sdk" },
-    { name = "modal", version = "1.6.4", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
-    { name = "modal", version = "1.7.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
-    { name = "six" },
-    { name = "skypilot" },
-    { name = "vastai" },
-]
-dev = [
-    { name = "pytest" },
-    { name = "torch", version = "2.14.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
-    { name = "torch", version = "2.16.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
-]
-kaggle = [
-    { name = "kaggle", version = "1.7.4.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
-    { name = "kaggle", version = "2.2.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
-    { name = "six" },
-]
-lightning = [
-    { name = "lightning-sdk" },
-]
-modal = [
-    { name = "modal", version = "1.6.4", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
-    { name = "modal", version = "1.7.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
-]
-skypilot = [
-    { name = "skypilot" },
-]
-train = [
-    { name = "accelerate", version = "1.15.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
-    { name = "accelerate", version = "1.16.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
-    { name = "datasets" },
-    { name = "numpy", version = "2.2.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
-    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version == '3.11.*'" },
-    { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
-    { name = "torch", version = "2.14.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
-    { name = "torch", version = "2.16.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
-    { name = "transformers", version = "5.20.2", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
-    { name = "transformers", version = "5.27.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
-]
-vast = [
-    { name = "vastai" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "accelerate", marker = "extra == 'train'", specifier = ">=0.33" },
-    { name = "datasets", marker = "extra == 'train'", specifier = ">=2.20" },
-    { name = "huggingface-hub", specifier = ">=0.25" },
-    { name = "kaggle", marker = "extra == 'clouds'", specifier = ">=1.6" },
-    { name = "kaggle", marker = "extra == 'kaggle'", specifier = ">=1.6" },
-    { name = "lightning-sdk", marker = "extra == 'clouds'" },
-    { name = "lightning-sdk", marker = "extra == 'lightning'" },
-    { name = "modal", marker = "extra == 'clouds'" },
-    { name = "modal", marker = "extra == 'modal'" },
-    { name = "numpy", marker = "extra == 'train'", specifier = ">=1.24" },
-    { name = "pytest", marker = "extra == 'dev'", specifier = ">=8" },
-    { name = "safetensors", specifier = ">=0.4" },
-    { name = "six", marker = "extra == 'clouds'" },
-    { name = "six", marker = "extra == 'kaggle'" },
-    { name = "skypilot", marker = "extra == 'clouds'" },
-    { name = "skypilot", marker = "extra == 'skypilot'" },
-    { name = "torch", marker = "extra == 'dev'", specifier = ">=2.1" },
-    { name = "torch", marker = "extra == 'train'", specifier = ">=2.1" },
-    { name = "transformers", marker = "extra == 'train'", specifier = ">=4.44" },
-    { name = "vastai", marker = "extra == 'clouds'" },
-    { name = "vastai", marker = "extra == 'vast'" },
-    { name = "wandb", specifier = ">=0.17" },
-]
-provides-extras = ["train", "lightning", "kaggle", "vast", "modal", "skypilot", "clouds", "dev"]
 
 [[package]]
 name = "grpclib"

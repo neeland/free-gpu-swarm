@@ -15,7 +15,12 @@ from . import platforms
 from .secrets import load_secrets
 from .store import open_store
 
-DEFAULT_SRC = os.environ.get("GPU_SWARM_SRC", "git+https://github.com/neeland/gpu-swarm")
+DEFAULT_SRC = os.environ.get("GPU_SWARM_SRC", "git+https://github.com/neeland/free-gpu-swarm")
+
+
+def allow_paid_default() -> bool:
+    """Free compute only, unless --allow-paid or GPU_SWARM_ALLOW_PAID=1."""
+    return os.environ.get("GPU_SWARM_ALLOW_PAID", "").lower() in ("1", "true", "yes")
 
 
 def _ago(t: float | None) -> str:
@@ -48,7 +53,7 @@ def cmd_doctor(a):
 
         print("train extras: ok")
     except ImportError:
-        print("train extras: missing -> pip install 'gpu-swarm[train]'")
+        print("train extras: missing -> pip install 'free-gpu-swarm[train]'")
     return 0 if all(found.values()) else 1
 
 
@@ -294,12 +299,18 @@ def cmd_acquire(a):
         if s.ready and BACKENDS[n].automated and n != "local" and (not BACKENDS[n].paid or a.allow_paid)
         and s.can_start != "no"
     ]
+    accs = _acc_map(a.gpus)
+    if not a.allow_paid:
+        from .compute import free_only
+
+        names, accs, dropped = free_only(names, accs)
+        for d in dropped:
+            print(f"free mode: {d} (pass --allow-paid to include)")
     if not names:
         print("no automated backend is ready; run gpu-swarm avail --probe")
         return 1
     if a.sync_lightning_secrets and "lightning" in names:
         Lightning().sync_secrets(print)
-    accs = _acc_map(a.gpus)
     slots = {n: BACKENDS[n].default_slots(sts.get(n)) for n in names}
     slots.update(_kv_ints(a.slots))
     print(f"acquiring on {names} for at most {a.max_hours} h each: gpu-swarm {shlex.join(a.args)}")
@@ -568,7 +579,8 @@ def main(argv=None):
     s.add_argument("--gpus", action="append", metavar="BACKEND=GPU1,GPU2",
                    help="fallback order, e.g. colab=A100,L4,T4  lightning=L4,T4  kaggle=NvidiaTeslaT4")
     s.add_argument("--slots", action="append", metavar="BACKEND=N", help="concurrent sessions per backend (default 2 for kaggle, 1 otherwise)")
-    s.add_argument("--allow-paid", action="store_true", help="also use paid backends (hf_jobs) within --budget-usd")
+    s.add_argument("--allow-paid", "--paid", dest="allow_paid", action="store_true", default=allow_paid_default(),
+                   help="also use paid backends/GPUs (default: free compute only; or GPU_SWARM_ALLOW_PAID=1)")
     s.add_argument("--budget-usd", type=float, default=None, help="max estimated paid spend (USD)")
     s.add_argument("--src", default=DEFAULT_SRC, help="pip spec the remote machines install gpu-swarm from")
     s.add_argument("--sync-lightning-secrets", action="store_true",
@@ -581,7 +593,8 @@ def main(argv=None):
     def add_plan_flags(s):
         s.add_argument("--on", "--backends", dest="on", help="comma list of backends (default: all)")
         s.add_argument("--max-hours", type=float, default=2.0, help="planned session length per slot")
-        s.add_argument("--allow-paid", action="store_true", help="include paid backends within --budget-usd")
+        s.add_argument("--allow-paid", "--paid", dest="allow_paid", action="store_true", default=allow_paid_default(),
+                       help="also use paid backends/GPUs within --budget-usd (default: free only)")
         s.add_argument("--budget-usd", type=float, default=None, help="max estimated paid spend (USD)")
         s.add_argument("--gpus", action="append", metavar="BACKEND=GPU1,GPU2", help="accelerator order / flavors")
         s.add_argument("--slots", action="append", metavar="BACKEND=N", help="concurrent sessions per backend")

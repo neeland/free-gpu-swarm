@@ -125,6 +125,6 @@ def test_cli_submit_options_after_target_and_status(tmp_path, capsys):
 
 
 def test_join_snippet_uses_valid_pip_spec():
-    s = pool.join_snippet("me/pool", "git+https://github.com/neeland/gpu-swarm")
-    assert '"gpu-swarm[train] @ git+https://github.com/neeland/gpu-swarm"' in s
+    s = pool.join_snippet("me/pool", "git+https://github.com/neeland/free-gpu-swarm")
+    assert '"free-gpu-swarm[train] @ git+https://github.com/neeland/free-gpu-swarm"' in s
     assert "gpu-swarm agent --pool me/pool" in s

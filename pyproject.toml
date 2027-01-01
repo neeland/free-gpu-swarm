@@ -3,9 +3,9 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "gpu-swarm"
+name = "free-gpu-swarm"
 version = "0.1.0"
-description = "Pool every GPU you can reach (free tiers, GPU marketplaces, 20+ clouds via SkyPilot, your own machines) into one system: async DiLoCo training and work queues over the Hugging Face Hub."
+description = "Find free GPU compute by default (Kaggle, Colab, Lightning, SSH, local), optionally paid (RunPod, Vast.ai, Modal, 20+ clouds via SkyPilot), and pool it into one system: async DiLoCo training and work queues over the Hugging Face Hub."
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
@@ -26,6 +26,7 @@ dev = ["pytest>=8", "torch>=2.1"]
 
 [project.scripts]
 gpu-swarm = "gpu_swarm.cli:main"
+free-gpu-swarm = "gpu_swarm.cli:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/gpu_swarm"]

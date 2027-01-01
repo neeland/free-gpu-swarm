@@ -32,7 +32,7 @@ from dataclasses import asdict, dataclass, field
 
 from . import platforms
 
-DEFAULT_SRC = os.environ.get("GPU_SWARM_SRC", "git+https://github.com/neeland/gpu-swarm")
+DEFAULT_SRC = os.environ.get("GPU_SWARM_SRC", "git+https://github.com/neeland/free-gpu-swarm")
 SECRET_NAMES = ("HF_TOKEN", "WANDB_API_KEY")
 
 # Set by the CLI on SIGINT/SIGTERM so every backend stops its machine promptly.
@@ -57,12 +57,12 @@ print("gpu-swarm exit code:", rc, flush=True)
 
 
 def _train_src(src: str) -> str:
-    """pip spec with the train extra. URLs need the PEP 508 form: ``gpu-swarm[train] @ git+https://...``."""
+    """pip spec with the train extra. URLs need the PEP 508 form: ``free-gpu-swarm[train] @ git+https://...``."""
     if "[train]" in src or " @ " in src:
         return src
     if "://" in src or src.startswith(("git+", "/", "./")):
         url = src if "://" in src or src.startswith("git+") else f"file://{os.path.abspath(src)}"
-        return f"gpu-swarm[train] @ {url}"
+        return f"free-gpu-swarm[train] @ {url}"
     return f"{src}[train]"
 
 
@@ -203,6 +203,15 @@ class Backend:
     accelerators: list[str] = []     # fallback order, best first
     automated = True                 # can `acquire` start it without a human?
     paid = False                     # costs real money (needs --allow-paid + --budget-usd)
+    free_accelerators: list[str] | None = None  # if set, only these are free; the rest use purchased credits
+
+    def is_free(self, accelerator: str) -> bool:
+        if self.paid:
+            return False
+        return self.free_accelerators is None or accelerator in self.free_accelerators
+
+    def free_options(self, accelerators: list[str]) -> list[str]:
+        return [a for a in accelerators if self.is_free(a)]
 
     def avail(self, probe: bool = False) -> Status: ...
 
@@ -261,9 +270,13 @@ class Local(Backend):
 COLAB_CU_PER_HOUR = {"T4": 1.32, "L4": 2.73, "G4": 4.2, "A100": 6.0, "H100": 13.0}
 
 
+COLAB_USD_PER_CU = 0.10  # 100 CU for ~$10 (pay as you go)
+
+
 class Colab(Backend):
     name = "colab"
     accelerators = ["A100", "L4", "G4", "T4"]
+    free_accelerators = ["T4"]  # the free tier only hands out T4s; others spend purchased compute units
 
     def avail(self, probe=False):
         if not shutil.which("colab"):
@@ -296,9 +309,12 @@ class Colab(Backend):
         return st
 
     def option(self, accelerator, status=None):
-        return GpuOption("colab", accelerator, gpus=1, label=f"1x {accelerator}",
-                         credits_per_hour=COLAB_CU_PER_HOUR.get(accelerator),
-                         note="CU balance (approx rate)", paid=False, fallbacks=list(self.accelerators))
+        free = self.is_free(accelerator)
+        cu = COLAB_CU_PER_HOUR.get(accelerator)
+        return GpuOption("colab", accelerator, gpus=1, label=f"1x {accelerator}", credits_per_hour=cu,
+                         usd_per_hour=0.0 if free else round((cu or 5.0) * COLAB_USD_PER_CU, 2),
+                         note="free tier" if free else "spends compute units (approx rate)", paid=not free,
+                         fallbacks=list(self.accelerators))
 
     def _probe(self):
         for gpu in reversed(self.accelerators):  # cheapest first
@@ -991,6 +1007,13 @@ def plan(backends: list[str] | None = None, max_hours: float = 2.0, allow_paid: 
             continue
         override = acc_map.get(name) or acc_map.get("__all__")
         opts = [b.option(a, st) for a in override] if override else b.options(st)
+        if not allow_paid:
+            paid_opts = [o.accelerator for o in opts if o.paid]
+            opts = [o for o in opts if not o.paid]
+            if not opts and paid_opts:
+                result.skipped.append({"backend": name, "reason": f"only paid options ({','.join(paid_opts)}): "
+                                       "pass --allow-paid --budget-usd N"})
+                continue
         if not opts:
             result.skipped.append({"backend": name, "reason": "no accelerators"})
             continue
@@ -1026,6 +1049,8 @@ def plan(backends: list[str] | None = None, max_hours: float = 2.0, allow_paid: 
         if remaining_gpus is not None:
             remaining_gpus -= chosen.gpus * use_slots
         accs = override or ([chosen.accelerator] + [a for a in b.accelerators if a != chosen.accelerator])
+        if not allow_paid:
+            accs = b.free_options(accs)  # never fall back onto a paid accelerator in free mode
         credits = (chosen.credits_per_hour * use_slots * max_hours
                    if chosen.credits_per_hour is not None else None)
         result.allocations.append(Allocation(
@@ -1036,6 +1061,31 @@ def plan(backends: list[str] | None = None, max_hours: float = 2.0, allow_paid: 
             note=chosen.note or st.note, label=chosen.display,
         ))
     return result
+
+
+def allow_paid_default() -> bool:
+    """Free compute only, unless --allow-paid or GPU_SWARM_ALLOW_PAID=1."""
+    return os.environ.get("GPU_SWARM_ALLOW_PAID", "").lower() in ("1", "true", "yes")
+
+
+def free_only(names: list[str], accelerators: dict[str, list[str]]) -> tuple[list[str], dict[str, list[str]], list[str]]:
+    """Drop paid backends and paid accelerators. Returns (names, accelerators, reasons for what was dropped)."""
+    keep, accs, dropped = [], dict(accelerators), []
+    for n in names:
+        b = BACKENDS[n]
+        if b.paid:
+            dropped.append(f"{n}: paid backend")
+            continue
+        want = accs.get(n) or list(b.accelerators)
+        free = b.free_options(want)
+        if not free and want:
+            dropped.append(f"{n}: {','.join(want)} are paid")
+            continue
+        if free != want:
+            dropped.append(f"{n}: skipping paid {','.join(a for a in want if a not in free)}")
+            accs[n] = free
+        keep.append(n)
+    return keep, accs, dropped
 
 
 def format_plan(p: Plan) -> str:

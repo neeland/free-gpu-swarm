@@ -1,4 +1,12 @@
-# gpu-swarm
+# free-gpu-swarm
+
+> Formerly `gpu-swarm`. The Python module (`gpu_swarm`) and the `gpu-swarm` command keep their names;
+> `free-gpu-swarm` works as a command too.
+
+**Free compute by default.** Every command uses only free GPUs (Kaggle, Colab's free T4, Lightning's
+free credits, your SSH hosts and local machine) unless you pass `--allow-paid` (or set
+`GPU_SWARM_ALLOW_PAID=1`). Even then nothing paid starts without `--budget-usd N`, and the planner
+fills free capacity first. Colab GPUs other than T4 count as paid, because they spend compute units.
 
 **Train one model, or share one job, on every GPU you can reach, all at once:** free tiers (Kaggle
 2×T4, Colab, Lightning AI, Paperspace, HF ZeroGPU for sampling), GPU marketplaces (RunPod, Vast.ai),
@@ -37,7 +45,7 @@ ready, against whatever the newest global model is:
 ## Quick start
 
 ```bash
-pip install "gpu-swarm[train] @ git+https://github.com/neeland/gpu-swarm"
+pip install "free-gpu-swarm[train] @ git+https://github.com/neeland/free-gpu-swarm"
 export HF_TOKEN=hf_...   WANDB_API_KEY=...       # HF token needs WRITE scope
 gpu-swarm doctor
 
