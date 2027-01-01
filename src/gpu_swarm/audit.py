@@ -8,7 +8,7 @@ the final model and tails the central worker logs.
 from __future__ import annotations
 
 import hashlib
-import json
+import itertools
 import time
 from pathlib import Path
 
@@ -62,7 +62,7 @@ def build_audit(target: str, deep: bool = False, tail: int = 0) -> dict:
           f"state={merges} workers_sum={sum(int(w.get('merges', 0)) for w in workers.values())}")
     if history:
         versions = [int(h.get("version", -1)) for h in history]
-        check("merge versions increasing", all(b > a for a, b in zip(versions, versions[1:])),
+        check("merge versions increasing", all(b > a for a, b in itertools.pairwise(versions)),
               f"{versions[0]}..{versions[-1]}")
         check("last merge is current version", versions[-1] == version, f"history={versions[-1]} state={version}")
         unknown = sorted({h.get("worker") for h in history if h.get("worker") not in workers})

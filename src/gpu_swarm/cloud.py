@@ -36,8 +36,19 @@ import urllib.request
 import uuid
 from pathlib import Path
 
-from .compute import (CANCEL, DEFAULT_SRC, Backend, GpuOption, Status, _redact, _run, _secret_env, _short,
-                      _train_src, bootstrap_script)
+from .compute import (
+    CANCEL,
+    DEFAULT_SRC,
+    Backend,
+    GpuOption,
+    Status,
+    _redact,
+    _run,
+    _secret_env,
+    _short,
+    _train_src,
+    bootstrap_script,
+)
 
 # Runs the base64 bootstrap inside any Linux container that has python3.
 REMOTE_SH = ("command -v git >/dev/null 2>&1 || (apt-get update -qq && apt-get install -y -qq git) "
@@ -131,12 +142,14 @@ class RunPod(Backend):
         return os.environ.get("RUNPOD_API_KEY")
 
     def _http(self, method: str, path: str, body: dict | None = None, timeout: float = 60):
-        req = urllib.request.Request(RUNPOD_API + path, method=method,
+        if not RUNPOD_API.startswith("https://"):  # the bearer token must never go to file:// or plain http
+            return 0, {"error": f"refusing non-https RUNPOD_API_URL {RUNPOD_API!r}"}
+        req = urllib.request.Request(  # noqa: S310 - scheme checked aboveRUNPOD_API + path, method=method,
                                      data=json.dumps(body).encode() if body is not None else None,
                                      headers={"Authorization": f"Bearer {self._key()}",
                                               "Content-Type": "application/json", "User-Agent": "gpu-swarm"})
         try:
-            with urllib.request.urlopen(req, timeout=timeout) as r:
+            with urllib.request.urlopen(req, timeout=timeout) as r:  # noqa: S310
                 raw = r.read()
                 return r.status, (json.loads(raw) if raw else {})
         except urllib.error.HTTPError as e:

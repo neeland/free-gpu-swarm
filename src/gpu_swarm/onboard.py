@@ -15,14 +15,13 @@ permissions. Nothing is ever printed back.
 from __future__ import annotations
 
 import getpass
-import os
 import shutil
 import subprocess
 import sys
 import webbrowser
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable
 
 TIERS = ("required", "free", "paid")
 
@@ -37,7 +36,7 @@ class Step:
     todo: list[str]                # what the human does, in order
     install: list[str] = field(default_factory=list)   # shell command(s); empty if nothing to install
     login: list[str] | None = None                     # interactive provider command, e.g. ["hf", "auth", "login"]
-    secret: str | None = None                          # or: ask for this key and save it
+    env_key: str | None = None                         # or: ask for this env var (an API key) and save it
     optional_note: str = ""
 
 
@@ -54,18 +53,18 @@ STEPS: list[Step] = [
          ["Create a free account at huggingface.co/join and confirm your email",
           "Settings > Access Tokens > Create new token > type **Write** (not Read)",
           "Paste it when asked"],
-         login=["hf", "auth", "login"], secret="HF_TOKEN"),
+         login=["hf", "auth", "login"], env_key="HF_TOKEN"),
     Step("wandb", "Weights & Biases", "required",
          "One dashboard for every worker's loss curve. Free for personal use. Skip it with --wandb-project ''.",
          "https://wandb.ai/authorize",
          ["Sign up at wandb.ai (free)", "Copy your API key from wandb.ai/authorize", "Paste it when asked"],
-         secret="WANDB_API_KEY"),
+         env_key="WANDB_API_KEY"),
     Step("kaggle", "Kaggle: 2x T4, ~30 GPU-h/week", "free",
          "The best free worker: two T4s per session, 12 h sessions, runs headless.",
          "https://www.kaggle.com/settings",
          ["Sign up at kaggle.com", "Settings > Phone verification (needed for GPUs and internet in kernels)",
           "Settings > API > Create New Token, then paste the token when asked"],
-         install=[_pip("kaggle>=1.6", "six")], secret="KAGGLE_API_TOKEN",
+         install=[_pip("kaggle>=1.6", "six")], env_key="KAGGLE_API_TOKEN",
          optional_note="A downloaded kaggle.json in ~/.kaggle/ works too."),
     Step("colab", "Google Colab: free T4", "free",
          "A free T4 when Google has capacity. Headless through Google's Colab CLI.",
@@ -95,13 +94,13 @@ STEPS: list[Step] = [
          "https://cloud.vast.ai/manage-keys/",
          ["Sign up at vast.ai and add credit (Billing)", "Create an API key at cloud.vast.ai/manage-keys",
           "Paste it when asked"],
-         install=[_pip("vastai")], secret="VAST_API_KEY"),
+         install=[_pip("vastai")], env_key="VAST_API_KEY"),
     Step("runpod", "RunPod", "paid",
          "On-demand RTX 4090 ... H200 pods that delete themselves when the worker exits.",
          "https://www.runpod.io/console/user/settings",
          ["Sign up at runpod.io and add credit (Billing)", "Settings > API Keys > Create (read/write)",
           "Paste it when asked"],
-         secret="RUNPOD_API_KEY"),
+         env_key="RUNPOD_API_KEY"),
     Step("skypilot", "SkyPilot: AWS, GCP, Azure, Lambda, Nebius, Kubernetes, Slurm ...", "paid",
          "One backend for 20+ clouds using the accounts you already have (including trial credits).",
          "https://docs.skypilot.co/en/latest/getting-started/installation.html",
@@ -149,7 +148,7 @@ def checklist(steps: list[Step]) -> list[dict]:
     with ThreadPoolExecutor(max(1, len(steps))) as ex:
         res = list(ex.map(check, steps))
     return [{"key": s.key, "title": s.title, "tier": s.tier, "ok": ok, "detail": d}
-            for s, (ok, d) in zip(steps, res)]
+            for s, (ok, d) in zip(steps, res, strict=True)]
 
 
 def format_checklist(rows: list[dict]) -> str:
@@ -206,7 +205,7 @@ def save_ssh_hosts(hosts: list[str]) -> Path:
 
 def run_step(step: Step, inp: Callable[[str], str] = input, secret_inp: Callable[[str], str] = getpass.getpass,
              open_url: Callable[[str], object] = webbrowser.open) -> bool:
-    from .secrets import save_secret, user_env_file
+    from .secrets import save_secret
 
     print(f"\n== {step.title}  ({step.tier})\n   {step.why}")
     for i, t in enumerate(step.todo, 1):
@@ -225,15 +224,14 @@ def run_step(step: Step, inp: Callable[[str], str] = input, secret_inp: Callable
         raw = inp("   Hosts, comma separated (user@host gpus=N), blank to skip: ").strip()
         if raw:
             print(f"   saved to {save_ssh_hosts([h.strip() for h in raw.split(',')])}")
-    if step.secret:
-        val = secret_inp(f"   Paste {step.secret} (hidden, blank to skip): ").strip()
+    if step.env_key:
+        val = secret_inp(f"   Paste {step.env_key} (hidden, blank to skip): ").strip()
         if val:
-            print(f"   saved to {save_secret(step.secret, val)} (0600)")
+            print(f"   saved to {save_secret(step.env_key, val)} (0600)")
             if step.key == "vast" and shutil.which("vastai"):
                 subprocess.call(["vastai", "set", "api-key", val], stdout=subprocess.DEVNULL)
-    elif step.login:
-        if _ask(f"   Run `{' '.join(step.login)}` now?", "y", inp) == "y":
-            _sh(step.login)
+    elif step.login and _ask(f"   Run `{' '.join(step.login)}` now?", "y", inp) == "y":
+        _sh(step.login)
     ok, detail = check(step)
     print(f"   -> {'READY' if ok else 'not ready yet'}: {detail}")
     return ok
@@ -246,7 +244,7 @@ def wizard(keys: list[str] | None = None, paid: bool = False, only_check: bool =
     print(format_checklist(rows))
     if only_check:
         return 0 if all(r["ok"] for r in rows if r["tier"] == "required") else 1
-    todo = [s for s, r in zip(steps, rows) if not r["ok"]]
+    todo = [s for s, r in zip(steps, rows, strict=True) if not r["ok"]]
     if not todo:
         print("\nEverything selected is set up.")
     for s in todo:

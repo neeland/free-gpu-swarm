@@ -1,0 +1,31 @@
+name: Bug report
+description: Something broke or a machine was left running
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: input
+    id: command
+    attributes:
+      label: Command you ran
+      placeholder: gpu-swarm acquire --on kaggle -- map work you/job
+  - type: textarea
+    id: output
+    attributes:
+      label: Output (gpu-swarm redacts secrets, but please double-check before pasting)
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: Version, OS and backend(s)
+      placeholder: "0.2.0, macOS 15, kaggle + runpod"
+  - type: checkboxes
+    id: billing
+    attributes:
+      label: Billing
+      options:
+        - label: A paid machine was left running (we treat this as the highest priority)

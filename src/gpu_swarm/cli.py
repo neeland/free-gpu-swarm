@@ -48,8 +48,8 @@ def cmd_doctor(a):
         except Exception as e:  # noqa: BLE001
             print(f"hf user  : FAILED ({e.__class__.__name__}) - token invalid or no internet")
     try:
-        import torch  # noqa: F401
         import accelerate  # noqa: F401
+        import torch  # noqa: F401
 
         print("train extras: ok")
     except ImportError:
@@ -324,7 +324,10 @@ def cmd_map(a):
 
     load_secrets()
     if a.map_cmd == "create":
-        items = [json.loads(l) for l in open(a.items) if l.strip()] if a.items else None
+        items = None
+        if a.items:
+            with open(a.items, encoding="utf-8") as f:
+                items = [json.loads(line) for line in f if line.strip()]
         r = jobs.create(a.target, a.run, inputs=a.inputs, items=items, setup=a.setup, lease_s=a.lease_minutes * 60,
                         max_attempts=a.max_attempts,
                         item_timeout_s=int(a.item_timeout_minutes * 60) if a.item_timeout_minutes else None)

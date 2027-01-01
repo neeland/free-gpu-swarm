@@ -143,3 +143,25 @@ def test_setup_saves_secrets_0600_and_loader_reads_them(tmp_path, monkeypatch):
     monkeypatch.setattr(onboard, "check", lambda s: (True, "ok"))
     onboard.run_step(step, inp=lambda q: "n", secret_inp=lambda q: "rk_three", open_url=lambda u: None)
     assert secrets.resolve_secret("RUNPOD_API_KEY") == "rk_three"
+
+
+def test_catalog_open_data_is_valid_and_in_sync():
+    import json
+    import re
+    from pathlib import Path
+
+    from gpu_swarm import catalog
+
+    doc = catalog.document()
+    on_disk = json.loads(Path(catalog.DATA_DIR, "gpu-sources.json").read_text())
+    assert on_disk == doc, "run: python -m gpu_swarm.catalog --write"
+    schema = json.loads(Path(catalog.DATA_DIR, "gpu-sources.schema.json").read_text())
+    item = schema["properties"]["sources"]["items"]
+    ids = [s["id"] for s in doc["sources"]]
+    assert len(ids) == len(set(ids))
+    for s in doc["sources"]:
+        assert set(item["required"]) <= set(s) <= set(item["properties"])
+        assert s["kind"] in item["properties"]["kind"]["enum"]
+        assert re.fullmatch(item["properties"]["route"]["pattern"], s["route"])
+        assert re.fullmatch(item["properties"]["id"]["pattern"], s["id"])
+        assert s["verified"] is None or re.fullmatch(r"\d{4}-\d{2}-\d{2}", s["verified"])

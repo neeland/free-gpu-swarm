@@ -76,7 +76,7 @@ class LocalStore(Store):
         return f"file://{self.root}"
 
     def _locked(self):
-        f = open(self._lock_path, "a+")
+        f = open(self._lock_path, "a+")  # noqa: SIM115 - caller closes it; holding it is the lock
         fcntl.flock(f, fcntl.LOCK_EX)
         return f
 
@@ -206,10 +206,11 @@ class HubStore(Store):
 
     def put_files(self, files, message=""):
         """Upload files without touching the state file. Retries on Hub contention."""
-        from huggingface_hub import CommitOperationAdd
-        from huggingface_hub.utils import HfHubHTTPError
         import random
         import time
+
+        from huggingface_hub import CommitOperationAdd
+        from huggingface_hub.utils import HfHubHTTPError
 
         ops = [CommitOperationAdd(path_in_repo=rp, path_or_fileobj=lp) for rp, lp in (files or {}).items()]
         if not ops:

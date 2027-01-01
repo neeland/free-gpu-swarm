@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/neeland/free-gpu-swarm/main/data/gpu-sources.schema.json",
+  "title": "GPU sources",
+  "description": "Places to get GPU compute, and how free-gpu-swarm connects to each. Generated from src/gpu_swarm/catalog.py.",
+  "type": "object",
+  "required": ["schema_version", "license", "sources"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {"const": 1},
+    "license": {"const": "CC0-1.0"},
+    "source": {"type": "string", "format": "uri"},
+    "sources": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "name", "kind", "gpus", "free", "route", "url"],
+        "additionalProperties": false,
+        "properties": {
+          "id": {"type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$", "description": "Stable slug"},
+          "name": {"type": "string"},
+          "kind": {"enum": ["free", "credits", "marketplace", "cloud", "own"]},
+          "gpus": {"type": "string", "description": "GPU types on offer, human readable"},
+          "free": {"type": "string", "description": "Free quota or credits, '-' if none"},
+          "route": {"type": "string", "pattern": "^(native:[a-z_]+|skypilot:[a-z_]+|agent)$",
+                    "description": "native:<backend> = started by gpu-swarm; skypilot:<infra> = via SkyPilot; agent = paste `gpu-swarm pool join`"},
+          "url": {"type": "string", "description": "Provider page (pricing / free tier); empty for own hardware"},
+          "notes": {"type": "string"},
+          "verified": {"type": ["string", "null"], "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                       "description": "Date last checked against the provider's own page; null = unchecked"}
+        }
+      }
+    }
+  }
+}

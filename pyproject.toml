@@ -1,13 +1,34 @@
 [build-system]
-requires = ["hatchling"]
+requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
 
 [project]
 name = "free-gpu-swarm"
-version = "0.1.0"
+version = "0.2.0"
 description = "Find free GPU compute by default (Kaggle, Colab, Lightning, SSH, local), optionally paid (RunPod, Vast.ai, Modal, 20+ clouds via SkyPilot), and pool it into one system: async DiLoCo training and work queues over the Hugging Face Hub."
 readme = "README.md"
 requires-python = ">=3.10"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "free-gpu-swarm contributors" }]
+keywords = ["gpu", "free-gpu", "distributed-training", "diloco", "huggingface", "kaggle", "colab",
+            "skypilot", "runpod", "vast-ai", "modal", "work-queue", "volunteer-computing"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Intended Audience :: Developers",
+  "Intended Audience :: Science/Research",
+  "Operating System :: POSIX :: Linux",
+  "Operating System :: MacOS",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3 :: Only",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: Scientific/Engineering :: Artificial Intelligence",
+  "Topic :: System :: Distributed Computing",
+  "Typing :: Typed",
+]
 dependencies = [
   "huggingface_hub>=0.25",
   "wandb>=0.17",
@@ -22,7 +43,13 @@ vast = ["vastai"]
 modal = ["modal"]
 skypilot = ["skypilot"]
 clouds = ["kaggle>=1.6", "six", "lightning-sdk", "vastai", "modal", "skypilot"]
-dev = ["pytest>=8", "torch>=2.1"]
+dev = ["pytest>=8", "torch>=2.1", "ruff>=0.6"]
+
+[project.urls]
+Homepage = "https://github.com/neeland/free-gpu-swarm"
+Source = "https://github.com/neeland/free-gpu-swarm"
+Issues = "https://github.com/neeland/free-gpu-swarm/issues"
+Changelog = "https://github.com/neeland/free-gpu-swarm/blob/main/CHANGELOG.md"
 
 [project.scripts]
 gpu-swarm = "gpu_swarm.cli:main"
@@ -33,3 +60,26 @@ packages = ["src/gpu_swarm"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+extend-exclude = ["notebooks", ".omc"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "BLE", "UP", "SIM", "RUF", "S"]
+ignore = [
+  "E501",    # long lines: formatter's job, and URLs/tables read better unwrapped
+  "S603", "S607", "S602", "S604",  # we run provider CLIs by design; inputs come from the user's own config
+  "S311",    # random is for jitter, not crypto
+  "S108",    # /tmp paths are inside throwaway remote containers
+  "SIM105", "SIM108", "RUF001", "RUF002", "RUF003",
+  "B904",
+  "S110",    # best-effort cleanup paths deliberately swallow errors
+  "RUF012",  # class-level accelerator lists are read-only defaults
+  "RUF005", "RUF010", "RUF059",
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S101", "S105", "S106", "B", "E702", "SIM"]
+"spaces/*" = ["S"]

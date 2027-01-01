@@ -6,3 +6,5 @@ wandb/
 .env
 kaggle.json
 .omc/
+dist/
+.ruff_cache/

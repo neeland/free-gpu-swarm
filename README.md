@@ -1,5 +1,10 @@
 # free-gpu-swarm
 
+[![ci](https://github.com/neeland/free-gpu-swarm/actions/workflows/ci.yml/badge.svg)](https://github.com/neeland/free-gpu-swarm/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
+[![Open data: CC0](https://img.shields.io/badge/catalog-CC0-green.svg)](data/gpu-sources.json)
+
 > Formerly `gpu-swarm`. The Python module (`gpu_swarm`) and the `gpu-swarm` command keep their names;
 > `free-gpu-swarm` works as a command too.
 
@@ -187,6 +192,28 @@ skill/gpu-swarm/              Claude Code skill
 tests/                        DiLoCo convergence; queue; pool (fan-out, replicas, requirements, dead agents, close, drain); backend request shapes
 ```
 
+## Get set up in one command
+
+```bash
+pip install "free-gpu-swarm[train] @ git+https://github.com/neeland/free-gpu-swarm"
+gpu-swarm setup            # HF + W&B + every free provider, one at a time
+gpu-swarm setup --paid     # add Modal, Vast.ai, RunPod, SkyPilot
+gpu-swarm setup --check    # checklist only
+```
+
+## Open data
+
+[`data/gpu-sources.json`](data/gpu-sources.json) lists 38 GPU sources (free tiers, credits, marketplaces,
+clouds, own hardware), each with how it connects. It's released under CC0 with a
+[JSON Schema](data/gpu-sources.schema.json), and each entry has a `verified` date (or `null` if no one has
+checked it yet). Corrections are very welcome: use the *Add or correct a GPU source* issue form.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). The ground rules: free by default, never leave a machine running,
+secrets stay secret, outbound connections only. Security reports: [SECURITY.md](SECURITY.md).
+If this helps your research, see [CITATION.cff](CITATION.cff).
+
 ## License
 
-MIT
+Code: MIT. Catalog data: CC0.

@@ -448,7 +448,7 @@ class Swarm:
         if getattr(model, "generation_config", None) is not None:
             try:
                 model.generation_config.save_pretrained(export)
-            except Exception:
+            except Exception:  # noqa: BLE001 - models without a generation config
                 pass
         if tokenizer is not None:
             tokenizer.save_pretrained(export)

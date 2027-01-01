@@ -14,8 +14,8 @@ import random
 import threading
 import time
 import uuid
+from collections.abc import Callable
 from dataclasses import asdict
-from typing import Callable
 
 from . import compute
 from .store import Conflict, open_store

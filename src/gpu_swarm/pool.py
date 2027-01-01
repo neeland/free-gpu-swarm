@@ -43,7 +43,7 @@ import sys
 import threading
 import time
 import uuid
-from typing import Callable
+from collections.abc import Callable
 
 from . import platforms
 from .jobs import _NOOP, _cas
@@ -110,9 +110,7 @@ def matches(agent: dict, require: dict | None) -> tuple[bool, str]:
 def _active_runs(task: dict, agents: dict, now: float) -> int:
     n = 0
     for name, run in task.get("runs", {}).items():
-        if run["status"] == "done":
-            n += 1
-        elif run["status"] == "running" and alive(agents.get(name, {}), now):
+        if run["status"] == "done" or (run["status"] == "running" and alive(agents.get(name, {}), now)):
             n += 1
     return n
 

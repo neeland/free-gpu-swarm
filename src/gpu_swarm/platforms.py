@@ -90,7 +90,7 @@ def gpu_summary() -> dict:
                 ["nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader"],
                 capture_output=True, text=True, timeout=10,
             ).stdout.strip().splitlines()
-            return {"count": len(out), "names": [l.split(",")[0].strip() for l in out]}
+            return {"count": len(out), "names": [line.split(",")[0].strip() for line in out]}
         except (OSError, subprocess.SubprocessError):
             pass
     return {"count": 0, "names": []}

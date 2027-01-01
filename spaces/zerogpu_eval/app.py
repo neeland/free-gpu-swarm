@@ -2,17 +2,19 @@ import json
 import os
 
 import gradio as gr
-import spaces
 import torch
 from huggingface_hub import hf_hub_download
 from transformers import AutoModelForCausalLM, AutoTokenizer
+
+import spaces
 
 REPO = os.environ["SWARM_REPO"]
 TOKEN = os.environ.get("HF_TOKEN")
 
 
 def swarm_info():
-    st = json.load(open(hf_hub_download(REPO, "swarm.json", token=TOKEN, force_download=True)))
+    with open(hf_hub_download(REPO, "swarm.json", token=TOKEN, force_download=True)) as f:
+        st = json.load(f)
     workers = ", ".join(f"{w['platform']}:{w['merges']}" for w in st["workers"].values())
     return f"version {st['version']} | {st['tokens']:,} tokens | merges by platform: {workers}"
 

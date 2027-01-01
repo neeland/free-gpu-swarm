@@ -6,13 +6,26 @@
 * ``skypilot:<infra>``  started through the SkyPilot backend with your own cloud account
 * ``agent``             you open it (notebook, console, VM) and paste ``gpu-swarm pool join`` output
 
-Quotas and prices move often. Treat ``free`` and ``notes`` as a starting
-point and check the provider's page (and its terms of service) before use.
+Quotas and prices move often. ``verified`` is the date someone last checked an
+entry against the provider's own page (``None`` = not yet checked); treat the
+rest as a starting point and read the provider's page and terms before use.
+
+The same data is published as ``data/gpu-sources.json`` (schema:
+``data/gpu-sources.schema.json``, CC0). Regenerate it after editing this file::
+
+    python -m gpu_swarm.catalog --write
 """
 
 from __future__ import annotations
 
+import json
+import re
+import sys
 from dataclasses import asdict, dataclass
+from pathlib import Path
+
+SCHEMA_VERSION = 1
+KINDS = ("free", "credits", "marketplace", "cloud", "own")
 
 
 @dataclass(frozen=True)
@@ -24,6 +37,11 @@ class Source:
     route: str
     url: str
     notes: str = ""
+    verified: str | None = None  # YYYY-MM-DD the entry was last checked against the provider's page
+
+    @property
+    def id(self) -> str:
+        return re.sub(r"[^a-z0-9]+", "-", self.name.lower().split(" (")[0]).strip("-")
 
 
 SOURCES: list[Source] = [
@@ -44,14 +62,14 @@ SOURCES: list[Source] = [
            "https://sites.research.google/trc/", "research credits for GCP TPUs"),
     # --- monthly credits
     Source("Modal", "credits", "T4 ... H100, H200, B200 (up to 8/container)", "$30/month on Starter",
-           "native:modal", "https://modal.com/pricing", "per-second billing, 24 h per call"),
+           "native:modal", "https://modal.com/pricing", "per-second billing, 24 h per call", "2027-01-01"),
     Source("Hugging Face Jobs", "credits", "T4 ... 8x H200", "prepaid credits", "native:hf_jobs",
            "https://huggingface.co/docs/huggingface_hub/guides/jobs", "per-minute billing"),
     # --- GPU marketplaces and neoclouds
     Source("RunPod", "marketplace", "RTX 3090/4090/5090, A6000, L40S, A100, H100, H200, B200", "-",
-           "native:runpod", "https://www.runpod.io/pricing", "REST API v2; community + secure cloud"),
+           "native:runpod", "https://www.runpod.io/pricing", "REST API v2; community + secure cloud", "2027-01-01"),
     Source("Vast.ai", "marketplace", "consumer + datacenter GPUs from many hosts", "-", "native:vast",
-           "https://vast.ai/pricing", "usually the cheapest $/h; pick reliable, verified hosts"),
+           "https://vast.ai/pricing", "usually the cheapest $/h; pick reliable, verified hosts", "2027-01-01"),
     Source("Lambda", "cloud", "A10, A100, H100, GH200, B200", "-", "skypilot:lambda", "https://lambda.ai/pricing"),
     Source("Nebius", "cloud", "H100, H200, B200", "-", "skypilot:nebius", "https://nebius.com/prices"),
     Source("Fluidstack", "cloud", "A100, H100, H200", "-", "skypilot:fluidstack", "https://www.fluidstack.io"),
@@ -116,10 +134,39 @@ def format_catalog(rows: list[Source]) -> str:
     n_native = sum(1 for s in rows if s.route.startswith("native"))
     n_sky = sum(1 for s in rows if s.route.startswith("skypilot"))
     n_agent = sum(1 for s in rows if s.route == "agent")
-    lines.append(f"\n{len(rows)} sources: {n_native} native, {n_sky} through SkyPilot, {n_agent} through "
+    n_ver = sum(1 for s in rows if s.verified)
+    lines.append(f"\n{len(rows)} sources ({n_ver} verified against the provider's page): {n_native} native, {n_sky} through SkyPilot, {n_agent} through "
                  "`gpu-swarm agent` (paste the line from `gpu-swarm pool join`).")
     return "\n".join(lines)
 
 
 def as_dicts(rows: list[Source]) -> list[dict]:
-    return [asdict(s) for s in rows]
+    return [{"id": s.id, **asdict(s)} for s in rows]
+
+
+DATA_DIR = Path(__file__).resolve().parents[2] / "data"
+
+
+def document() -> dict:
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "license": "CC0-1.0",
+        "source": "https://github.com/neeland/free-gpu-swarm/blob/main/src/gpu_swarm/catalog.py",
+        "sources": as_dicts(SOURCES),
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    text = json.dumps(document(), indent=2, ensure_ascii=False) + "\n"
+    if "--write" in argv:
+        DATA_DIR.mkdir(exist_ok=True)
+        (DATA_DIR / "gpu-sources.json").write_text(text, encoding="utf-8")
+        print(f"wrote {DATA_DIR / 'gpu-sources.json'} ({len(SOURCES)} sources)")
+    else:
+        sys.stdout.write(text)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

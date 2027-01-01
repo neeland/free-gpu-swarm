@@ -29,6 +29,7 @@ def test_kaggle_kernel_build(tmp_path):
 
 def test_status_and_stop_on_local_store(tmp_path, capsys):
     import torch
+
     from gpu_swarm import Swarm, SwarmConfig
     target = f"file://{tmp_path}/s"
     Swarm(SwarmConfig(target=target, wandb_project=None)).join(torch.nn.Linear(2, 1))

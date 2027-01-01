@@ -5,6 +5,18 @@ from .secrets import load_secrets
 from .store import Conflict, HubStore, LocalStore, open_store
 from .swarm import JoinInfo, Swarm, SwarmConfig, outer_step
 
-__all__ = ["Swarm", "SwarmConfig", "JoinInfo", "outer_step", "open_store", "HubStore", "LocalStore",
-           "Conflict", "load_secrets", "detect", "gpu_label", "spec"]
-__version__ = "0.1.0"
+__all__ = [
+           "Conflict",
+           "HubStore",
+           "JoinInfo",
+           "LocalStore",
+           "Swarm",
+           "SwarmConfig",
+           "detect",
+           "gpu_label",
+           "load_secrets",
+           "open_store",
+           "outer_step",
+           "spec",
+]
+__version__ = "0.2.0"

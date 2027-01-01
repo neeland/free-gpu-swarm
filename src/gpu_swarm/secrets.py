@@ -34,7 +34,7 @@ def _from_platform(name: str, platform: str) -> str | None:
             from google.colab import userdata  # type: ignore
 
             return userdata.get(name)
-    except Exception:  # secret not attached / notebook access not granted
+    except Exception:  # noqa: BLE001 - secret not attached / notebook access not granted
         return None
     return None
 
@@ -66,12 +66,13 @@ def _from_env_file(name: str) -> str | None:
         if not path or not os.path.isfile(path):
             continue
         try:
-            for line in open(path, encoding="utf-8"):
-                k, sep, v = line.strip().partition("=")
-                if sep and k.strip().removeprefix("export ").strip() == name:
-                    val = v.strip().strip("'\"")
-                    if val:
-                        return val
+            with open(path, encoding="utf-8") as f:
+                for line in f:
+                    k, sep, v = line.strip().partition("=")
+                    if sep and k.strip().removeprefix("export ").strip() == name:
+                        val = v.strip().strip("'\"")
+                        if val:
+                            return val
         except OSError:
             continue
     return None

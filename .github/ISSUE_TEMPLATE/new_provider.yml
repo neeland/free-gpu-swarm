@@ -1,0 +1,25 @@
+name: Add or correct a GPU source
+description: A provider is missing from `gpu-swarm catalog`, or its free tier / route is wrong
+labels: [catalog]
+body:
+  - type: input
+    id: name
+    attributes:
+      label: Provider
+    validations:
+      required: true
+  - type: input
+    id: url
+    attributes:
+      label: Pricing or free-tier page (the source for the change)
+    validations:
+      required: true
+  - type: dropdown
+    id: route
+    attributes:
+      label: How can it connect?
+      options: ["native backend (has an API/CLI)", "through SkyPilot", "agent only (paste the join line)", "not sure"]
+  - type: textarea
+    id: details
+    attributes:
+      label: GPUs, free quota, session limits, anything else
