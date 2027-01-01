@@ -280,7 +280,7 @@ class Colab(Backend):
 
     def avail(self, probe=False):
         if not shutil.which("colab"):
-            return Status("colab", False, note="colab CLI not installed (uv tool install colab-cli)")
+            return Status("colab", False, note="colab CLI not installed (uv tool install google-colab-cli)")
         rc, who = _run(["colab", "whoami"])
         if rc != 0:
             return Status("colab", False, note="not signed in: run `colab whoami` and complete the Google sign-in")

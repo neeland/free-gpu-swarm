@@ -119,3 +119,27 @@ def test_allow_paid_env_default(monkeypatch):
     assert not cli.allow_paid_default()
     monkeypatch.setenv("GPU_SWARM_ALLOW_PAID", "1")
     assert cli.allow_paid_default()
+
+
+def test_setup_saves_secrets_0600_and_loader_reads_them(tmp_path, monkeypatch):
+    import os
+    import stat
+
+    from gpu_swarm import onboard, secrets
+
+    monkeypatch.setenv("GPU_SWARM_CONFIG_DIR", str(tmp_path))
+    monkeypatch.delenv("RUNPOD_API_KEY", raising=False)
+    monkeypatch.chdir(tmp_path)
+    p = secrets.save_secret("RUNPOD_API_KEY", "rk_one")
+    secrets.save_secret("RUNPOD_API_KEY", "rk_two")
+    assert stat.S_IMODE(os.stat(p).st_mode) == 0o600 and p.read_text().count("RUNPOD_API_KEY") == 1
+    monkeypatch.delenv("RUNPOD_API_KEY")
+    assert secrets.resolve_secret("RUNPOD_API_KEY") == "rk_two"
+    # free by default; paid only on request
+    assert all(s.tier != "paid" for s in onboard.select(None, paid=False))
+    assert {s.key for s in onboard.select(None, paid=True)} >= {"modal", "vast", "runpod", "skypilot"}
+    # a declined, key-based step asks for the key without echo and stores it
+    step = next(s for s in onboard.STEPS if s.key == "runpod")
+    monkeypatch.setattr(onboard, "check", lambda s: (True, "ok"))
+    onboard.run_step(step, inp=lambda q: "n", secret_inp=lambda q: "rk_three", open_url=lambda u: None)
+    assert secrets.resolve_secret("RUNPOD_API_KEY") == "rk_three"

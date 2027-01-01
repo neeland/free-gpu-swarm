@@ -372,6 +372,12 @@ def cmd_map(a):
     return 2
 
 
+def cmd_setup(a):
+    from .onboard import wizard
+
+    return wizard(a.providers or None, paid=a.paid, only_check=a.check)
+
+
 def cmd_catalog(a):
     from .catalog import as_dicts, format_catalog, sources
 
@@ -627,6 +633,12 @@ def main(argv=None):
     s.add_argument("--deep", action="store_true", help="also download and hash the final weights")
     s.add_argument("--tail", type=int, default=0, help="print the last N lines of each central log")
     s.set_defaults(fn=cmd_audit)
+
+    s = sub.add_parser("setup", help="guided account setup: required + free first, --paid for the rest")
+    s.add_argument("providers", nargs="*", help="only these: hf wandb kaggle colab lightning ssh modal vast runpod skypilot")
+    s.add_argument("--paid", action="store_true", help="also walk through paid providers")
+    s.add_argument("--check", action="store_true", help="print the checklist only, no prompts")
+    s.set_defaults(fn=cmd_setup)
 
     s = sub.add_parser("catalog", help="every GPU source on the internet gpu-swarm knows, and how each connects")
     s.add_argument("--kind", choices=["free", "credits", "marketplace", "cloud", "own"])
