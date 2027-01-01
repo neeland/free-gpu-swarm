@@ -1,6 +1,6 @@
 ---
 name: gpu-swarm
-description: Find, acquire and share GPUs across Kaggle (2xT4), Colab (T4 to H100 on compute units), Lightning AI, Paperspace and local, plus HF ZeroGPU for eval. It does two things. It splits one training run across all of them with async DiLoCo, using the Hugging Face Hub as the parameter server and W&B for tracking. It also shares a non-training batch job (e.g. image-to-3D on N images) through a work queue on the HF Hub. Use when the user asks what compute is available, wants a GPU, wants to train on free/borrowed GPUs or combine providers, wants a job spread over several machines, or wants to launch, watch or stop gpu-swarm workers.
+description: Find, acquire and share GPUs from anywhere - free tiers (Kaggle 2xT4, Colab, Lightning AI, Paperspace, HF ZeroGPU for eval), GPU marketplaces (RunPod, Vast.ai), Modal, 20+ clouds through SkyPilot (AWS, GCP, Azure, Lambda, Nebius, Kubernetes, Slurm ...), SSH hosts and local - and join them into one pool that any machine can connect to with one outbound-only agent. It does two things. It splits one training run across all of them with async DiLoCo, using the Hugging Face Hub as the parameter server and W&B for tracking. It also shares a non-training batch job (e.g. image-to-3D on N images) through a work queue on the HF Hub. Use when the user asks what compute is available, wants a GPU, wants to train on free/borrowed GPUs or combine providers, wants a job spread over several machines, or wants to launch, watch or stop gpu-swarm workers.
 ---
 
 # gpu-swarm
@@ -38,6 +38,44 @@ the work done since its last sync. Each W&B run is one worker session, and all r
   lookups return 403 (`this login can't act on its owner's account`). On default `lightning-public-prod`, `A10G` and `A100` may be rejected (`does not offer lit-a10g`/`lit-a100`); use `L40S`, `L4`, `T4` (or `A100_40GB`/`H100` where offered). If a Lightning Pro subscriber still sees `403: Free-tier users must have a verified payment method` or `400: insufficient balance`, check `lightning auth status`, `lightning organization list`, and `lightning teamspace list` to verify the CLI is signed into the Pro email/org (otherwise `lightning logout && lightning login` or set `LIGHTNING_TEAMSPACE`).
 - Note for `gpu-swarm map --run`: the template uses Python `str.format`, so avoid literal `{}` in inline Python one-liners—dispatch to a script with `--id {id} --out {out} --args {args}`.
 
+## One system: pools and agents
+
+A **pool** (`pool.json` in an HF repo) is the control plane; an **agent** is one outbound-only process per
+machine that joins it and pulls tasks. That's how sources with no API (SageMaker Studio Lab, TensorDock,
+Salad, Akash, a friend's PC, an HPC node) join the same run as the automated backends.
+
+```
+gpu-swarm catalog                                   # every known source + route: native / skypilot / agent
+gpu-swarm pool create you/pool                      # prints the join line
+gpu-swarm pool join you/pool --notebook             # cell form for Kaggle/Colab/Paperspace/Studio Lab
+gpu-swarm pool submit you/pool -- launch -m gpu_swarm.examples.tiny_lm --target you/run   # every agent joins the run
+gpu-swarm pool submit you/pool --replicas 4 --min-mem-gb 40 -- map work you/job          # 4 big GPUs at a time
+gpu-swarm pool up you/pool --on kaggle,lightning,ssh --max-hours 3                       # start agents on free backends
+gpu-swarm pool up you/pool --on vast,runpod,skypilot --allow-paid --budget-usd 20 --max-hours 2
+gpu-swarm pool status you/pool                      # agents, GPUs, VRAM, $/h, tasks
+gpu-swarm pool drain you/pool                       # agents finish and exit (paid machines stop billing)
+```
+- Tasks: `--replicas all` (default) runs once on every matching agent, including ones that join later.
+  `--replicas N` keeps N running and moves a replica off an agent whose heartbeat is lost.
+  Requirements: `--min-gpus --min-mem-gb --gpu-name A100,H100 --platform --require-label --max-usd-per-hour --cpu-ok`.
+  `{agent}` and `{pool}` expand in the command. `pool close` stops a task on every agent at its next heartbeat.
+- Every heartbeat is a Hub commit. Keep `--heartbeat` at minutes (default 120 s) for big pools.
+- Agents started by `pool up` exit after `--idle-minutes` (10) with nothing to do, so paid machines don't idle.
+
+## Paid and own-hardware backends (need `--allow-paid --budget-usd N` except ssh/local)
+- **vast**: `pip install vastai && vastai set api-key KEY`. Rents the cheapest verified offer
+  (reliability>0.98), the instance destroys itself when the worker exits, plus a local destroy.
+- **runpod**: `RUNPOD_API_KEY`. REST v2 pod with `stopAt` and terminate-on-exit, deleted in `finally`.
+  Accelerators are RunPod GPU ids ("NVIDIA GeForce RTX 4090"), `:N` for count.
+- **modal**: `pip install modal && modal setup`. $30/month included on Starter. Passes the whole fallback list
+  to Modal (`--gpus modal=H100,A100-80GB`), `:N` for up to 8 GPUs, 24 h cap.
+- **skypilot**: `pip install "skypilot[aws,gcp,...]" && sky check`. Spec `[infra/]GPU[:count][@spot]`, e.g.
+  `--gpus skypilot=aws/H100:8@spot,gcp/A100:8,lambda/H100`. Launches with `--down`, always `sky down`.
+- **ssh**: `GPU_SWARM_SSH_HOSTS=user@a,user@b` or `~/.config/gpu-swarm/hosts` (`user@host gpus=2 usd=0.0`).
+  Bootstrap (with secrets) goes over stdin; remote `timeout` caps the run.
+- Always run `gpu-swarm plan ... --allow-paid --budget-usd N` (or `--dry-run`) and show the user the cost
+  before starting anything paid.
+
 ## Non-training jobs: `gpu-swarm map`
 
 ```
@@ -59,7 +97,7 @@ for items that have no file.
 
 ## Workflow for Claude
 
-1. **Check locally**: `gpu-swarm doctor`. Fix any missing secrets or extras first.
+1. **Check locally**: `gpu-swarm doctor`, then `gpu-swarm avail` to see which of the 12 backends are signed in. Fix any missing secrets or extras first.
 2. **Adapt the training script**, or use the built-in `gpu_swarm.examples.tiny_lm`. The
    integration needs only 4 calls (see `references/api.md`):
    `swarm.join(model, tok)` before `acc.prepare`, `swarm.tick(raw_model, tokens, loss)` once per
@@ -70,6 +108,7 @@ for items that have no file.
    then `gpu-swarm status file:///tmp/swarm-smoke`.
 4. **Launch workers**, all with the same `--target user/repo`:
    - Easiest: `gpu-swarm acquire --on kaggle,colab,lightning -- launch -m gpu_swarm.examples.tiny_lm --target user/repo`.
+   - Biggest: a pool (above). Submit the launch as a `replicas all` task, `pool up` the automated backends, and give the user the `pool join` line for everything else.
    - Kaggle alone: `gpu-swarm kaggle --slug <kaggle-user>/swarm-worker -- --target user/repo`. The first
      time, the user must attach the HF_TOKEN/WANDB_API_KEY secrets to the kernel in the Kaggle UI.
    - Lightning alone: `gpu-swarm lightning --machine T4 -- --target user/repo` (needs `lightning login`).

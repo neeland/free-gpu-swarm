@@ -25,7 +25,9 @@ from __future__ import annotations
 import os
 import random
 import socket
+import sys
 import tempfile
+import threading
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -123,6 +125,81 @@ def outer_step(theta: dict, momentum: dict | None, delta: dict, weight: float,
     return new_theta, new_m
 
 
+# ---------------------------------------------------------------- log shipping
+
+class LogShipper:
+    """Tee a worker's stdout/stderr into logs/<worker>.log in the shared repo.
+
+    Commits are flush-on-a-timer and tolerate Hub contention. If an upload fails
+    the full local log is retried at the next flush, so no lines are lost.
+    """
+
+    def __init__(self, store: Store, path: str, flush_s: float = 30.0):
+        self.store = store
+        self.path = path
+        fd, name = tempfile.mkstemp(prefix="gpu-swarm-log-")
+        os.close(fd)
+        self.local = Path(name)
+        self.flush_s = flush_s
+        self._buf: list[str] = []
+        self._lock = threading.Lock()
+        self._stop = threading.Event()
+        self._uploaded = 0
+        self._thread = threading.Thread(target=self._run, name="gpu-swarm-logship", daemon=True)
+        self._thread.start()
+
+    def write(self, data: str):
+        if data:
+            with self._lock:
+                self._buf.append(data)
+
+    def _run(self):
+        while not self._stop.wait(self.flush_s):
+            self.flush()
+
+    def flush(self):
+        with self._lock:
+            chunk = "".join(self._buf)
+            self._buf.clear()
+        if chunk:
+            with open(self.local, "a", encoding="utf-8") as f:
+                f.write(chunk)
+        size = self.local.stat().st_size if self.local.exists() else 0
+        if size > self._uploaded:
+            try:
+                self.store.put_files({self.path: str(self.local)}, message=f"log: {self.path}")
+                self._uploaded = size
+            except Exception:  # noqa: BLE001 - keep working; retry full local log next flush
+                pass
+
+    def close(self):
+        self._stop.set()
+        if self._thread.is_alive():
+            self._thread.join(timeout=2)
+        self.flush()
+
+
+class _Tee:
+    def __init__(self, original, shipper: LogShipper):
+        self._original = original
+        self._shipper = shipper
+
+    def write(self, data):
+        n = self._original.write(data)
+        self._shipper.write(data)
+        return n
+
+    def writelines(self, lines):
+        for line in lines:
+            self.write(line)
+
+    def flush(self):
+        return self._original.flush()
+
+    def __getattr__(self, name):
+        return getattr(self._original, name)
+
+
 # ---------------------------------------------------------------- config
 
 @dataclass
@@ -143,6 +220,9 @@ class SwarmConfig:
     check_every: int = 10                    # steps between (cheap, collective) clock checks
     max_retries: int = 30
     retry_sleep_s: float = 3.0               # mean back-off after losing a commit race
+    shard_count: int | None = None           # planned total worker sessions (for disjoint data shards)
+    log_to_repo: bool = True                 # stream stdout/stderr to logs/<worker>.log
+    log_flush_s: float = 30.0
     clock: callable = field(default=time.time, repr=False)
 
 
@@ -152,6 +232,8 @@ class JoinInfo:
     tokens: int
     created: bool
     done: bool
+    shard: int = 0
+    shard_count: int = 1
 
 
 class Swarm:
@@ -160,7 +242,9 @@ class Swarm:
         self.hparams = hparams or {}
         self.platform = platforms.detect()
         self.gpu = platforms.gpu_label()
-        self.name = config.worker_name or f"{self.platform}-{socket.gethostname()[:12]}-{uuid.uuid4().hex[:4]}"
+        self.name = config.worker_name or (f"{os.environ['GPU_SWARM_AGENT']}-{uuid.uuid4().hex[:4]}"
+                                           if os.environ.get("GPU_SWARM_AGENT") else
+                                           f"{self.platform}-{socket.gethostname()[:12]}-{uuid.uuid4().hex[:4]}")
         budget = config.budget_s if config.budget_s is not None else platforms.spec(self.platform).default_budget_s
         if os.environ.get("GPU_SWARM_BUDGET_S"):  # hard cap set by `gpu-swarm acquire`
             cap = float(os.environ["GPU_SWARM_BUDGET_S"])
@@ -181,18 +265,32 @@ class Swarm:
         self._loss_n = 0
         self._last_sync = config.clock()
         self.stopped_reason: str | None = None
+        self._shipper: LogShipper | None = None
+        self._tee_orig: tuple | None = None
+        self.join_info: JoinInfo | None = None
 
     # ------------------------------------------------------------ lifecycle
 
     def join(self, model, tokenizer=None) -> JoinInfo:
-        """Load the global weights into ``model`` (or seed the swarm with ``model``)."""
+        """Load the global weights into model (or seed the swarm with model)."""
         info = None
         if is_main():
             load_secrets()
             self.store = open_store(self.cfg.target)
             info = self._join_main(model, tokenizer)
             self._init_wandb()
+            if self.cfg.log_to_repo and self.store is not None:
+                self._shipper = LogShipper(self.store, f"logs/{self.name}.log", self.cfg.log_flush_s)
+                self._tee_orig = (sys.stdout, sys.stderr)
+                sys.stdout = _Tee(sys.stdout, self._shipper)
+                sys.stderr = _Tee(sys.stderr, self._shipper)
+                shipper_line = (f"[gpu-swarm] worker={self.name} platform={self.platform} gpu={self.gpu} "
+                                f"shard={info.shard}/{info.shard_count} version={info.version} "
+                                f"tokens={info.tokens:,}")
+                self._shipper.write(shipper_line + "\n")
+                print(shipper_line, flush=True)
         info = _broadcast(info)
+        self.join_info = info
         _broadcast_params(model)
         return info
 
@@ -241,12 +339,34 @@ class Swarm:
         return stop
 
     def leave(self, model):
-        """Final sync, then close the W&B run. Call on every rank."""
+        """Final sync, then close the W&B run and the log shipper. Call on every rank."""
         if self._steps_since_sync:
             self.sync(model)
-        if is_main() and self.run is not None:
-            self.run.summary["stopped_reason"] = self.stopped_reason or "finished"
-            self.run.finish()
+        if is_main():
+            info = self.join_info
+            if self.run is not None:
+                summary = {
+                    "stopped_reason": self.stopped_reason or "finished",
+                    "swarm/global_tokens": self.global_tokens,
+                    "swarm/version": self.base_version,
+                    "swarm/local_steps": self._steps,
+                    "swarm/shard": info.shard if info else None,
+                    "swarm/shard_count": info.shard_count if info else None,
+                }
+                self.run.summary.update({k: v for k, v in summary.items() if v is not None})
+                try:
+                    self.run.log({"swarm/global_tokens": self.global_tokens, "swarm/version": self.base_version})
+                except Exception:  # noqa: BLE001
+                    pass
+                self.run.finish()
+            if self._shipper is not None:
+                print(f"[gpu-swarm] worker={self.name} leaving: {self.stopped_reason or 'finished'} "
+                      f"steps={self._steps} version={self.base_version} tokens={self.global_tokens:,}", flush=True)
+                if self._tee_orig is not None:
+                    sys.stdout, sys.stderr = self._tee_orig
+                    self._tee_orig = None
+                self._shipper.close()
+                self._shipper = None
 
     def log(self, metrics: dict):
         if is_main() and self.run is not None:
@@ -255,15 +375,44 @@ class Swarm:
 
     # ------------------------------------------------------------ main-rank internals
 
+    def _active_window(self) -> float:
+        return max(2 * (self.cfg.sync_every_s or 3600), 600.0)
+
+    def _desired_shards(self) -> int | None:
+        if self.cfg.shard_count:
+            return int(self.cfg.shard_count)
+        env = os.environ.get("GPU_SWARM_SHARD_COUNT")
+        try:
+            return int(env) if env else None
+        except ValueError:
+            return None
+
     def _worker_entry(self, state: dict, now: float) -> dict:
-        w = state.setdefault("workers", {}).setdefault(self.name, {
-            "platform": self.platform, "gpu": self.gpu, "first_seen": now, "merges": 0, "tokens": 0,
-        })
+        workers = state.setdefault("workers", {})
+        w = workers.get(self.name)
+        if w is None:
+            window = self._active_window()
+            used = {int(o["shard"]) for n, o in workers.items()
+                    if n != self.name and o.get("shard") is not None
+                    and now - o.get("last_seen", 0) <= window}
+            slot = 0
+            while slot in used:
+                slot += 1
+            w = workers[self.name] = {
+                "platform": self.platform, "gpu": self.gpu, "gpu_count": platforms.gpu_summary()["count"] or 1,
+                "first_seen": now, "merges": 0, "tokens": 0, "shard": slot, "status": "running",
+            }
+        elif "shard" not in w:
+            w["shard"] = 0
+            w.setdefault("gpu_count", platforms.gpu_summary()["count"] or 1)
         w["last_seen"] = now
+        desired = self._desired_shards()
+        cur = int(state.get("shard_count") or 0)
+        state["shard_count"] = max(cur, desired or 0, int(w["shard"]) + 1)
         return w
 
     def _active_workers(self, state: dict, now: float) -> int:
-        window = 2 * (self.cfg.sync_every_s or 3600)
+        window = self._active_window()
         return max(1, sum(1 for w in state.get("workers", {}).values() if now - w.get("last_seen", 0) <= window))
 
     def _join_main(self, model, tokenizer) -> JoinInfo:
@@ -278,9 +427,10 @@ class Swarm:
                 _load_into(model, theta)
                 self.base, self.base_version = theta, st["version"]
                 self.global_tokens = st["tokens"]
-                self._worker_entry(st, now)
+                w = self._worker_entry(st, now)
                 self.store.commit(st, snap.rev, message=f"join {self.name} ({self.platform}, {self.gpu})")
-                return JoinInfo(st["version"], st["tokens"], False, bool(st.get("done") or st.get("stop")))
+                return JoinInfo(st["version"], st["tokens"], False, bool(st.get("done") or st.get("stop")),
+                                int(w.get("shard", 0)), int(st.get("shard_count", 1)))
             except Conflict:
                 time.sleep(random.uniform(0.2, 1) * self.cfg.retry_sleep_s)
         raise RuntimeError("could not join swarm: too many concurrent commits")
@@ -311,12 +461,13 @@ class Swarm:
             "outer": {"lr": self.cfg.outer_lr, "momentum": self.cfg.outer_momentum,
                       "nesterov": self.cfg.nesterov, "staleness_power": self.cfg.staleness_power},
             "max_tokens": self.cfg.max_tokens, "stop": False, "done": False,
-            "hparams": self.hparams, "created_at": now, "workers": {}, "history": [],
+            "hparams": self.hparams, "created_at": now, "workers": {}, "history": [], "shard_count": 1,
+            "job_id": os.environ.get("GPU_SWARM_JOB_ID"),
         }
-        self._worker_entry(st, now)
+        w = self._worker_entry(st, now)
         self.store.commit(st, rev, files=files, message=f"create swarm from {self.name}")
         self.base, self.base_version = theta, 0
-        return JoinInfo(0, 0, True, False)
+        return JoinInfo(0, 0, True, False, int(w.get("shard", 0)), int(st.get("shard_count", 1)))
 
     def _merge_main(self, model, tokens: int) -> tuple[bool, bool]:
         local = _snapshot(model)

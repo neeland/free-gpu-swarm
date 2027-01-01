@@ -1,8 +1,10 @@
 # gpu-swarm
 
-**Train one model on every free GPU you can get, all at once:** Kaggle's 2×T4, Colab's T4,
-Lightning AI's T4/A10G and Paperspace's M4000, with Hugging Face ZeroGPU for sampling. Each
-session pushes its progress to the Hugging Face Hub and W&B shows every worker on one dashboard.
+**Train one model, or share one job, on every GPU you can reach, all at once:** free tiers (Kaggle
+2×T4, Colab, Lightning AI, Paperspace, HF ZeroGPU for sampling), GPU marketplaces (RunPod, Vast.ai),
+Modal, 20+ clouds through SkyPilot (AWS, GCP, Azure, Lambda, Nebius, Kubernetes, Slurm …), your own
+machines over SSH, and anything else with outbound HTTPS through a one-line agent. Each session
+pushes its progress to the Hugging Face Hub and W&B shows every worker on one dashboard.
 
 ```
    Kaggle 2×T4 ─┐                                   ┌─> W&B group: every worker, one x-axis
@@ -59,6 +61,42 @@ which is real, noisy web text. To use your own model, see
 [`skill/gpu-swarm/references/api.md`](skill/gpu-swarm/references/api.md): it takes four calls
 (`join`, `tick`, `log`, `leave`).
 
+## One massive system: pools and agents
+
+Everything above *pushes* work onto a machine gpu-swarm started. A **pool** turns it around: every
+machine runs one outbound-only agent that *pulls* work, so the way in is the same for a Kaggle
+notebook, a Vast.ai container, an AWS box, a Slurm node or a friend's gaming PC. No inbound ports,
+SSH or VPN; only HTTPS to the Hub.
+
+```
+                ┌──────────── pool.json on the HF Hub (CAS commits) ────────────┐
+                │ agents: gpus, VRAM, $/h, heartbeat   tasks: argv, replicas,   │
+                │                                      requirements, runs       │
+                └──────▲───────────────▲──────────────▲──────────────▲──────────┘
+      pool up ─────────┤               │              │              │  paste `pool join`
+   (free first, paid   │               │              │              │
+    within budget)  Kaggle/Lightning  Vast/RunPod   SkyPilot:       Studio Lab, TensorDock,
+                    SSH hosts, local  Modal         AWS/GCP/Azure/  Salad, Akash, HPC,
+                                                    Lambda/k8s/...  anything with HTTPS
+```
+
+```bash
+gpu-swarm catalog                              # 38 GPU sources and how each connects
+gpu-swarm pool create you/pool                 # prints the line to paste on any machine
+gpu-swarm pool submit you/pool -- launch -m gpu_swarm.examples.tiny_lm --target you/run
+gpu-swarm pool up you/pool --on kaggle,lightning,ssh,local --max-hours 3                  # free capacity
+gpu-swarm pool up you/pool --on vast,runpod,skypilot --allow-paid --budget-usd 20 --max-hours 2
+gpu-swarm pool join you/pool --notebook        # for Colab / Paperspace / Studio Lab / anything else
+gpu-swarm pool status you/pool                 # agents, GPUs, VRAM, $/h, tasks
+gpu-swarm pool drain you/pool                  # everyone finishes and exits
+```
+
+A task with `--replicas all` (the default) runs on every matching agent, including agents that
+join later, which is what a DiLoCo run or a `map work` queue wants. `--replicas N` keeps N
+running and moves a replica to another agent if one goes silent. Tasks can require
+`--min-gpus`, `--min-mem-gb`, `--gpu-name A100,H100`, `--platform`, `--require-label` or
+`--max-usd-per-hour`. `pool close <task>` stops it everywhere at the next heartbeat.
+
 ## Find and acquire compute, share any job
 
 ```bash
@@ -101,6 +139,11 @@ Paperspace, and monitor the run with `status` and W&B.
 | Lightning AI | T4 / A10G | ~22 T4-h/month | sleeps after 4 h idle | worker (headless with `gpu-swarm lightning`) |
 | Paperspace | M4000 8 GB | unlisted | 6 h | slow worker (fp32) |
 | HF ZeroGPU | RTX PRO 6000 | 5 min/day | 60 s/call | **eval only**: `spaces/zerogpu_eval` |
+| Modal | T4 … B200, up to 8/container | $30/month on Starter | 24 h/call | paid worker (`--allow-paid`) |
+| Vast.ai | consumer + datacenter GPUs | – | until destroyed (self-destroys on exit) | paid worker, cheapest $/h |
+| RunPod | RTX 3090 … H200 | – | `stopAt` = `--max-hours` | paid worker |
+| SkyPilot | AWS, GCP, Azure, Lambda, Nebius, k8s, Slurm, … | your account / trial credits | `--down` after the job | paid worker, spot with `@spot` |
+| SSH hosts | your machines | free | remote `timeout` | worker |
 
 Limits and gotchas: [`skill/gpu-swarm/references/platforms.md`](skill/gpu-swarm/references/platforms.md).
 Check each provider's terms of service before you use it: some free tiers limit how they may be used.
@@ -121,14 +164,19 @@ src/gpu_swarm/swarm.py        async DiLoCo: join / tick / sync / leave, outer st
 src/gpu_swarm/store.py        HF Hub + local stores with compare-and-swap commits
 src/gpu_swarm/platforms.py    platform detection, session budgets, GPU info
 src/gpu_swarm/secrets.py      Kaggle/Colab secret stores -> env
-src/gpu_swarm/compute.py      avail / acquire backends: local, Kaggle, Colab, Lightning (+ ZeroGPU, Paperspace status)
+src/gpu_swarm/compute.py      avail / plan / acquire; free backends: local, Kaggle, Colab, Lightning, HF Jobs (+ ZeroGPU, Paperspace status)
+src/gpu_swarm/cloud.py        paid + own-hardware backends: Vast.ai, RunPod, Modal, SkyPilot (20+ clouds), SSH
+src/gpu_swarm/pool.py         pool control plane + pull-based agent: any machine joins with one line
+src/gpu_swarm/catalog.py      every known GPU source and its route (native / skypilot / agent)
+src/gpu_swarm/fleet.py        run one command on every slot of a plan; fleet.json ledger
+src/gpu_swarm/audit.py        verify ledgers and logs, estimate cost
 src/gpu_swarm/jobs.py         map: Hub work queue with leases, retries, outputs
-src/gpu_swarm/cli.py          doctor, avail, acquire, map, status, stop, resume, launch, kaggle, lightning
+src/gpu_swarm/cli.py          doctor, avail, plan, acquire, fleet, audit, catalog, agent, pool, map, status, stop, resume, launch, kaggle, lightning
 src/gpu_swarm/examples/       tiny_lm: SmolLM2-135M on FineWeb
 notebooks/swarm_worker.ipynb  one notebook for Kaggle / Colab / Paperspace / Lightning
 spaces/zerogpu_eval/          Gradio Space that samples the latest global model
 skill/gpu-swarm/              Claude Code skill
-tests/                        3 concurrent DiLoCo workers converge; queue: no double work, dead-worker requeue, retries
+tests/                        DiLoCo convergence; queue; pool (fan-out, replicas, requirements, dead agents, close, drain); backend request shapes
 ```
 
 ## License

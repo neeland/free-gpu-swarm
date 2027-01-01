@@ -12,7 +12,7 @@ spam, broken encodings and odd languages are still in there.
 from __future__ import annotations
 
 import argparse
-import hashlib
+import os
 import time
 
 
@@ -38,6 +38,8 @@ def parse(argv=None):
     p.add_argument("--precision", default="auto", choices=["auto", "no", "fp16", "bf16"])
     p.add_argument("--shuffle-buffer", type=int, default=10_000, help="streaming shuffle buffer (docs)")
     p.add_argument("--min-chars", type=int, default=200, help="drop documents shorter than this")
+    p.add_argument("--seed", type=int, default=42,
+                   help="dataset shuffle seed; the same seed on every worker makes shards disjoint")
     return p.parse_args(argv)
 
 
@@ -98,11 +100,19 @@ def main(argv=None):
         swarm.leave(model)
         return
 
-    # Each worker session reads its own random slice of the stream.
-    seed = int(hashlib.sha256(f"{swarm.name}{time.time()}".encode()).hexdigest()[:8], 16)
+    # Shard the data stream across every worker session AND every local GPU.
+    # The shuffle seed is fixed so every worker sees the same stream order and
+    # split_dataset_by_node returns disjoint slices (no duplicated tokens).
     ds = load_dataset(a.dataset, a.dataset_config, split="train", streaming=True)
-    ds = ds.shuffle(seed=seed, buffer_size=a.shuffle_buffer)
-    ds = split_dataset_by_node(ds, rank=acc.process_index, world_size=world)
+    ds = ds.shuffle(seed=a.seed, buffer_size=a.shuffle_buffer)
+    if os.environ.get("GPU_SWARM_GPU_BASE") is not None:
+        # The fleet assigns each session a contiguous block of global GPU indices.
+        global_rank = int(os.environ["GPU_SWARM_GPU_BASE"]) + acc.process_index
+        global_world = max(1, int(os.environ.get("GPU_SWARM_GPU_COUNT", info.shard_count * world)))
+    else:
+        global_rank = info.shard * world + acc.process_index
+        global_world = max(1, info.shard_count) * world
+    ds = split_dataset_by_node(ds, rank=global_rank, world_size=global_world)
     blocks = token_blocks(ds, tok, a.seq_len, a.min_chars)
 
     opt = torch.optim.AdamW(model.parameters(), lr=a.lr, betas=(0.9, 0.95), weight_decay=0.1)
@@ -111,6 +121,7 @@ def main(argv=None):
     raw = acc.unwrap_model(model)
 
     acc.print(f"worker {swarm.name}: {world} GPU(s), accum {accum}, precision {acc.mixed_precision}, "
+              f"shard {info.shard}/{info.shard_count} (global rank {global_rank}/{global_world}), "
               f"joined at v{info.version} ({info.tokens:,} global tokens)")
     step, t0 = 0, time.time()
     model.train()

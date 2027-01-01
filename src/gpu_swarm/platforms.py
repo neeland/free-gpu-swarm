@@ -31,6 +31,11 @@ SPECS: dict[str, PlatformSpec] = {
                                "Project > Secrets, or set env vars in the first notebook cell"),
     "hf_space": PlatformSpec("hf_space", None, None, False,
                              "Space settings > Variables and secrets: HF_TOKEN"),
+    "runpod": PlatformSpec("runpod", None, None, True, "pod env vars (gpu-swarm acquire sets them) or RunPod secrets"),
+    "vast": PlatformSpec("vast", None, None, True, "instance env (-e) or Account > Environment Variables"),
+    "modal": PlatformSpec("modal", 24 * HOUR, 23.5 * HOUR, True, "modal.Secret (gpu-swarm acquire creates one)"),
+    "skypilot": PlatformSpec("skypilot", None, None, True, "sky launch --secret HF_TOKEN --secret WANDB_API_KEY"),
+    "studiolab": PlatformSpec("studiolab", 4 * HOUR, 3.5 * HOUR, True, "export in the terminal, or a .env file"),
     "local": PlatformSpec("local", None, None, True, "export HF_TOKEN=... WANDB_API_KEY=..."),
 }
 
@@ -43,8 +48,18 @@ def detect(env: dict[str, str] | None = None) -> str:
         return "colab"
     if any(k.startswith(("LIGHTNING_CLOUD", "LIGHTNING_CLOUDSPACE")) for k in env):
         return "lightning"
+    if "RUNPOD_POD_ID" in env:
+        return "runpod"
+    if "VAST_CONTAINERLABEL" in env or ("CONTAINER_API_KEY" in env and "CONTAINER_ID" in env):
+        return "vast"
+    if "MODAL_TASK_ID" in env or "MODAL_ENVIRONMENT" in env:
+        return "modal"
+    if any(k.startswith("SKYPILOT_") for k in env):
+        return "skypilot"
     if "SPACE_ID" in env:
         return "hf_space"
+    if "SAGEMAKER_INTERNAL_IMAGE_URI" in env or env.get("HOME", "").startswith("/home/studio-lab-user"):
+        return "studiolab"
     if any(k.startswith(("PAPERSPACE_", "GRADIENT_")) for k in env):
         return "paperspace"
     return "local"

@@ -159,7 +159,8 @@ class Worker:
         self.store = _store(target)
         self.target = target
         plat = platforms.detect()
-        self.name = name or f"{plat}-{socket.gethostname()[:12]}-{uuid.uuid4().hex[:4]}"
+        self.name = name or (f"{os.environ['GPU_SWARM_AGENT']}-{uuid.uuid4().hex[:4]}" if os.environ.get("GPU_SWARM_AGENT")
+                             else f"{plat}-{socket.gethostname()[:12]}-{uuid.uuid4().hex[:4]}")
         self.meta = {"platform": plat, "gpu": platforms.gpu_label()}
         self.deadline = time.time() + max_hours * 3600 if max_hours else None
         self.wait, self.poll_s, self.batch, self.log = wait, poll_s, batch, log

@@ -26,3 +26,25 @@
 ## Rough throughput, SmolLM2-135M at seq 512 (order of magnitude only)
 2×T4 ≈ 2× one T4. An A10G ≈ 2–3× a T4. An M4000 ≈ 0.2× a T4. The merge weight is proportional
 to tokens processed (capped at 1×), so slow workers still help without dragging the model around.
+
+# Beyond the free tiers
+
+`gpu-swarm catalog` lists every source gpu-swarm knows (38 at the time of writing) and its route.
+
+| Backend | Reach | Provider-side cap | Teardown | Price signal |
+|---|---|---|---|---|
+| `vast` | Vast.ai marketplace | none, so the instance runs `vastai destroy instance $CONTAINER_ID` when the worker exits | local `vastai destroy` in `finally` | live `search offers`, cheapest first |
+| `runpod` | RunPod community/secure cloud | `stopAt` + `restarts: NEVER, terminateOnExit` | `DELETE /v2/pods/{id}` in `finally` | live `/v2/catalog/gpus` |
+| `modal` | Modal serverless GPUs | function `timeout` (max 24 h) | ephemeral app stops with `modal run` | static table from modal.com/pricing |
+| `skypilot` | AWS, GCP, Azure, OCI, Lambda, Nebius, RunPod, Vast, Fluidstack, Cudo, Paperspace, Shadeform, Prime Intellect, Verda, Seeweb, IBM, SCP, vSphere, Kubernetes, Slurm | `--down` + remote `timeout` | `sky down -y` in `finally` | `sky gpus list -o json`, fallback table |
+| `ssh` | your machines | remote `timeout` | ssh session ends | `usd=` in the hosts file |
+| agent | anything with outbound HTTPS | the agent's `--max-hours` / session budget | agent exits on idle, drain or budget | `--usd-per-hour` |
+
+## Gotchas
+- **SkyPilot** infra names come from `sky check`; use those exact names in `--gpus skypilot=<infra>/GPU`.
+- **Vast.ai** hosts vary: the backend filters to verified, reliability>0.98, CUDA>=12.1, 200 Mb/s down, and tries
+  the three cheapest offers before moving to the next GPU type. Disk is billed from creation, GPU from `running`.
+- **RunPod** defaults to COMMUNITY cloud; set `GPU_SWARM_RUNPOD_CLOUD=SECURE` for secure cloud and
+  `GPU_SWARM_RUNPOD_IMAGE` to change the image.
+- **Pools on the Hub**: each heartbeat and claim is a commit. With dozens of agents raise `--heartbeat`
+  (e.g. 300) so the repo isn't rate limited; an agent counts as gone after ~3 missed heartbeats.

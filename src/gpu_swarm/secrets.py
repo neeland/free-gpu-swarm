@@ -1,8 +1,22 @@
-"""Pull HF_TOKEN / WANDB_API_KEY out of whatever secret store the platform has."""
+"""Pull HF_TOKEN / WANDB_API_KEY out of whatever secret store the platform has.
+
+Lookup order (first value wins, existing env vars are never overwritten):
+
+1. the process environment
+2. the platform's secret store (Kaggle Secrets, Colab userdata)
+3. a ``KEY=VALUE`` file (``$GPU_SWARM_ENV_FILE`` or ``./.env``)
+4. local credential stores: ``~/.cache/huggingface/token`` for ``HF_TOKEN`` and
+   ``~/.netrc`` (plus ``$WANDB_BASE_URL``) for ``WANDB_API_KEY``.
+
+Values are copied into ``os.environ`` so subprocesses inherit them. They are
+never printed.
+"""
 
 from __future__ import annotations
 
+import netrc
 import os
+from pathlib import Path
 
 from .platforms import detect
 
@@ -25,26 +39,87 @@ def _from_platform(name: str, platform: str) -> str | None:
 
 
 def _from_env_file(name: str) -> str | None:
-    """KEY=VALUE lines from $GPU_SWARM_ENV_FILE, else ./.env (the first one that exists)."""
+    """KEY=VALUE lines from $GPU_SWARM_ENV_FILE, else ./.env."""
     for path in (os.environ.get("GPU_SWARM_ENV_FILE"), ".env"):
-        if path and os.path.isfile(path):
-            for line in open(path):
+        if not path or not os.path.isfile(path):
+            continue
+        try:
+            for line in open(path, encoding="utf-8"):
                 k, sep, v = line.strip().partition("=")
                 if sep and k.strip().removeprefix("export ").strip() == name:
-                    return v.strip().strip("'\"") or None
-            return None
+                    val = v.strip().strip("'\"")
+                    if val:
+                        return val
+        except OSError:
+            continue
+    return None
+
+
+def _from_hf_token_file(name: str) -> str | None:
+    if name != "HF_TOKEN":
+        return None
+    paths = []
+    if os.environ.get("HF_TOKEN_PATH"):
+        paths.append(os.environ["HF_TOKEN_PATH"])
+    paths.append(str(Path.home() / ".cache" / "huggingface" / "token"))
+    for p in paths:
+        try:
+            token = Path(p).expanduser().read_text(encoding="utf-8").strip()
+        except OSError:
+            continue
+        if token:
+            return token
+    return None
+
+
+def _from_netrc(name: str) -> str | None:
+    if name != "WANDB_API_KEY":
+        return None
+    hosts = []
+    base = os.environ.get("WANDB_BASE_URL")
+    if base:
+        # https://api.wandb.ai -> api.wandb.ai
+        hosts.append(base.split("://", 1)[-1].split("/", 1)[0])
+    hosts += ["api.wandb.ai", "api.forge.coreweave.com"]
+    try:
+        auths = netrc.netrc()
+    except (FileNotFoundError, netrc.NetrcParseError, OSError):
+        return None
+    for host in hosts:
+        try:
+            a = auths.authenticators(host)
+        except Exception:  # noqa: BLE001 - malformed netrc entry
+            a = None
+        if a and a[2]:
+            return a[2]
+    return None
+
+
+def resolve_secret(name: str, platform: str | None = None) -> str | None:
+    """Return the value of ``name`` from the first source that has it."""
+    if os.environ.get(name):
+        return os.environ[name]
+    platform = platform or detect()
+    for fn in (lambda: _from_platform(name, platform), lambda: _from_env_file(name),
+               lambda: _from_hf_token_file(name), lambda: _from_netrc(name)):
+        try:
+            val = fn()
+        except Exception:  # noqa: BLE001 - a broken optional source must not stop the rest
+            val = None
+        if val:
+            return val
     return None
 
 
 def load_secrets(names=REQUIRED, platform: str | None = None) -> dict[str, bool]:
-    """Copy platform secrets (or a .env file's) into os.environ, so subprocesses inherit them.
+    """Copy platform/local secrets into os.environ, so subprocesses inherit them.
 
     Returns which names are now available. Never prints values.
     """
     platform = platform or detect()
     for name in names:
         if not os.environ.get(name):
-            val = _from_platform(name, platform) or _from_env_file(name)
+            val = resolve_secret(name, platform)
             if val:
                 os.environ[name] = val
     return {n: bool(os.environ.get(n)) for n in names}

@@ -43,6 +43,14 @@ class Store:
         """Write state (+ files {repo_path: local_path}) atomically. Returns the new rev."""
         ...
 
+    def put_files(self, files: dict[str, str], message: str = "") -> str | None:
+        """Upload files without changing the state file (logs, artifacts). Not a CAS commit."""
+        ...
+
+    def commits(self, limit: int = 20) -> list[dict]:
+        """Most recent commits, newest first: [{id, title, date}]."""
+        ...
+
     @property
     def url(self) -> str: ...
 
@@ -51,6 +59,8 @@ def open_store(target: str, token: str | None = None, state_file: str = STATE_FI
     """``file:///abs/dir`` -> LocalStore, anything else -> HubStore(repo_id)."""
     if target.startswith("file://"):
         return LocalStore(target[len("file://"):], state_file=state_file)
+    if target.startswith("/") or target.startswith("./"):
+        return LocalStore(target, state_file=state_file)
     return HubStore(target, token=token, state_file=state_file)
 
 
@@ -95,22 +105,45 @@ class LocalStore(Store):
                 out[p] = str(dst)
             return out
 
+    def _copy_in(self, files):
+        for repo_path, local in (files or {}).items():
+            rel = Path(repo_path)
+            if rel.is_absolute() or ".." in rel.parts:
+                raise ValueError(f"bad repo path: {repo_path}")
+            dst = self.root / "tree" / rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            tmp = dst.with_suffix(dst.suffix + ".tmp")
+            shutil.copy2(local, tmp)
+            os.replace(tmp, dst)
+
     def commit(self, state, parent_rev, files=None, message=""):
         with self._locked():
             if self._rev() != parent_rev:
                 raise Conflict(f"expected {parent_rev}, store is at {self._rev()}")
-            for repo_path, local in (files or {}).items():
-                dst = self.root / "tree" / repo_path
-                dst.parent.mkdir(parents=True, exist_ok=True)
-                tmp = dst.with_suffix(dst.suffix + ".tmp")
-                shutil.copy2(local, tmp)
-                os.replace(tmp, dst)
+            self._copy_in(files)
             (self.root / "tree" / self.state_file).write_text(json.dumps(state, indent=2))
             new = str(int(parent_rev or 0) + 1)
             (self.root / "HEAD").write_text(new)
             with open(self.root / "log.txt", "a") as log:
                 log.write(f"{new}\t{message}\n")
             return new
+
+    def put_files(self, files, message=""):
+        with self._locked():
+            self._copy_in(files)
+            with open(self.root / "log.txt", "a") as log:
+                log.write(f"-\t{message}\n")
+            return self._rev()
+
+    def commits(self, limit=20):
+        p = self.root / "log.txt"
+        if not p.exists():
+            return []
+        out = []
+        for line in reversed(p.read_text().splitlines()[-limit:]):
+            rev, _, title = line.partition("\t")
+            out.append({"id": rev, "title": title, "date": None})
+        return out
 
 
 class HubStore(Store):
@@ -170,3 +203,36 @@ class HubStore(Store):
                     time.sleep(min(30.0, 2.0 ** attempt) * (0.5 + random.random()))
                     continue
                 raise
+
+    def put_files(self, files, message=""):
+        """Upload files without touching the state file. Retries on Hub contention."""
+        from huggingface_hub import CommitOperationAdd
+        from huggingface_hub.utils import HfHubHTTPError
+        import random
+        import time
+
+        ops = [CommitOperationAdd(path_in_repo=rp, path_or_fileobj=lp) for rp, lp in (files or {}).items()]
+        if not ops:
+            return None
+        for attempt in range(8):
+            try:
+                info = self.api.create_commit(self.repo_id, ops, commit_message=message or "update files")
+                return info.oid
+            except HfHubHTTPError as e:
+                status = getattr(getattr(e, "response", None), "status_code", None)
+                if status in (409, 429, 500, 502, 503, 504) and attempt < 7:
+                    time.sleep(min(30.0, 2.0 ** attempt) * (0.5 + random.random()))
+                    continue
+                raise
+
+    def commits(self, limit=20):
+        try:
+            cs = self.api.list_repo_commits(self.repo_id, repo_type="model")
+        except Exception:  # noqa: BLE001 - audit should still work without the history call
+            return []
+        out = []
+        for c in cs[:limit]:
+            out.append({"id": getattr(c, "commit_id", getattr(c, "id", "")),
+                        "title": getattr(c, "title", getattr(c, "message", "")),
+                        "date": str(getattr(c, "created_at", "")) or None})
+        return out
