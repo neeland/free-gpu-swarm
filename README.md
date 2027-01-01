@@ -204,6 +204,14 @@ gpu-swarm setup --paid     # add Modal, Vast.ai, RunPod, SkyPilot
 gpu-swarm setup --check    # checklist only
 ```
 
+## Explorer
+
+[`site/index.html`](site/index.html) shows every GPU source as a ball. Filter and slice them, then switch between
+Clusters, Orbit, Constellation, Spectrum, Matrix and Table views. Click a ball to get the command that connects it.
+Open the file locally or deploy `site/` as a static Hugging Face Space. There's also a write-up in [`blog/`](blog/free-gpu-swarm.md).
+
+![explorer](blog/assets/explorer-constellation.png)
+
 ## Open data
 
 [`data/gpu-sources.json`](data/gpu-sources.json) lists 38 GPU sources (free tiers, credits, marketplaces,

@@ -165,3 +165,11 @@ def test_catalog_open_data_is_valid_and_in_sync():
         assert re.fullmatch(item["properties"]["route"]["pattern"], s["route"])
         assert re.fullmatch(item["properties"]["id"]["pattern"], s["id"])
         assert s["verified"] is None or re.fullmatch(r"\d{4}-\d{2}-\d{2}", s["verified"])
+
+
+def test_explorer_page_embeds_current_catalog():
+    from gpu_swarm import catalog
+
+    html = catalog.SITE.read_text(encoding="utf-8")
+    assert catalog.site_data_block() in html, "run: python -m gpu_swarm.catalog --write --site"
+    assert "d3@7" in html and 'data-view="table"' in html  # the accessible table view stays

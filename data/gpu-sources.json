@@ -12,7 +12,23 @@
       "route": "native:kaggle",
       "url": "https://www.kaggle.com/code",
       "notes": "phone-verified account; 12 h sessions",
-      "verified": null
+      "verified": null,
+      "free_gpus": "2x T4, P100, TPU v5e-8",
+      "gpu_families": [
+        "T4",
+        "P100",
+        "TPU"
+      ],
+      "tier": "frontier",
+      "free_gpu_families": [
+        "T4",
+        "P100",
+        "TPU"
+      ],
+      "free_tier": "frontier",
+      "has_free_gpus": true,
+      "route_type": "native",
+      "backend": "kaggle"
     },
     {
       "id": "google-colab",
@@ -23,7 +39,22 @@
       "route": "native:colab",
       "url": "https://colab.research.google.com",
       "notes": "needs the colab CLI for headless use",
-      "verified": null
+      "verified": null,
+      "free_gpus": "T4",
+      "gpu_families": [
+        "T4",
+        "L4",
+        "A100",
+        "H100"
+      ],
+      "tier": "frontier",
+      "free_gpu_families": [
+        "T4"
+      ],
+      "free_tier": "entry",
+      "has_free_gpus": true,
+      "route_type": "native",
+      "backend": "colab"
     },
     {
       "id": "lightning-ai",
@@ -34,7 +65,25 @@
       "route": "native:lightning",
       "url": "https://lightning.ai",
       "notes": "Studios sleep when idle",
-      "verified": null
+      "verified": null,
+      "free_gpus": "T4, L4 (monthly credits)",
+      "gpu_families": [
+        "T4",
+        "L4",
+        "A10",
+        "L40S",
+        "A100",
+        "H100"
+      ],
+      "tier": "frontier",
+      "free_gpu_families": [
+        "T4",
+        "L4"
+      ],
+      "free_tier": "datacenter",
+      "has_free_gpus": true,
+      "route_type": "native",
+      "backend": "lightning"
     },
     {
       "id": "hugging-face-zerogpu",
@@ -45,7 +94,20 @@
       "route": "native:hf_zerogpu",
       "url": "https://huggingface.co/docs/hub/spaces-zerogpu",
       "notes": "inference/eval only",
-      "verified": null
+      "verified": null,
+      "free_gpus": "H200 slices (inference only)",
+      "gpu_families": [
+        "A6000",
+        "H200"
+      ],
+      "tier": "frontier",
+      "free_gpu_families": [
+        "H200"
+      ],
+      "free_tier": "frontier",
+      "has_free_gpus": true,
+      "route_type": "native",
+      "backend": "hf_zerogpu"
     },
     {
       "id": "paperspace-gradient",
@@ -56,7 +118,21 @@
       "route": "agent",
       "url": "https://www.paperspace.com/gradient",
       "notes": "also reachable as skypilot:paperspace (paid VMs)",
-      "verified": null
+      "verified": null,
+      "free_gpus": "M4000",
+      "gpu_families": [
+        "M4000",
+        "A100",
+        "H100"
+      ],
+      "tier": "frontier",
+      "free_gpu_families": [
+        "M4000"
+      ],
+      "free_tier": "entry",
+      "has_free_gpus": true,
+      "route_type": "agent",
+      "backend": null
     },
     {
       "id": "sagemaker-studio-lab",
@@ -67,7 +143,19 @@
       "route": "agent",
       "url": "https://studiolab.sagemaker.aws",
       "notes": "no API: open a terminal and paste the join line",
-      "verified": null
+      "verified": null,
+      "free_gpus": "T4",
+      "gpu_families": [
+        "T4"
+      ],
+      "tier": "entry",
+      "free_gpu_families": [
+        "T4"
+      ],
+      "free_tier": "entry",
+      "has_free_gpus": true,
+      "route_type": "agent",
+      "backend": null
     },
     {
       "id": "google-tpu-research-cloud",
@@ -78,7 +166,19 @@
       "route": "skypilot:gcp",
       "url": "https://sites.research.google/trc/",
       "notes": "research credits for GCP TPUs",
-      "verified": null
+      "verified": null,
+      "free_gpus": "TPU (by application)",
+      "gpu_families": [
+        "TPU"
+      ],
+      "tier": "frontier",
+      "free_gpu_families": [
+        "TPU"
+      ],
+      "free_tier": "frontier",
+      "has_free_gpus": true,
+      "route_type": "skypilot",
+      "backend": "gcp"
     },
     {
       "id": "modal",
@@ -89,7 +189,22 @@
       "route": "native:modal",
       "url": "https://modal.com/pricing",
       "notes": "per-second billing, 24 h per call",
-      "verified": "2027-01-01"
+      "verified": "2027-01-01",
+      "free_gpus": "any, up to $30/month",
+      "gpu_families": [
+        "T4",
+        "H100",
+        "H200",
+        "B200"
+      ],
+      "tier": "frontier",
+      "free_gpu_families": [
+        "Any"
+      ],
+      "free_tier": "any",
+      "has_free_gpus": true,
+      "route_type": "native",
+      "backend": "modal"
     },
     {
       "id": "hugging-face-jobs",
@@ -100,7 +215,18 @@
       "route": "native:hf_jobs",
       "url": "https://huggingface.co/docs/huggingface_hub/guides/jobs",
       "notes": "per-minute billing",
-      "verified": null
+      "verified": null,
+      "free_gpus": "",
+      "gpu_families": [
+        "T4",
+        "H200"
+      ],
+      "tier": "frontier",
+      "free_gpu_families": [],
+      "free_tier": null,
+      "has_free_gpus": false,
+      "route_type": "native",
+      "backend": "hf_jobs"
     },
     {
       "id": "runpod",
@@ -111,18 +237,48 @@
       "route": "native:runpod",
       "url": "https://www.runpod.io/pricing",
       "notes": "REST API v2; community + secure cloud",
-      "verified": "2027-01-01"
+      "verified": "2027-01-01",
+      "free_gpus": "",
+      "gpu_families": [
+        "RTX consumer",
+        "A6000",
+        "L40S",
+        "A100",
+        "H100",
+        "H200",
+        "B200"
+      ],
+      "tier": "frontier",
+      "free_gpu_families": [],
+      "free_tier": null,
+      "has_free_gpus": false,
+      "route_type": "native",
+      "backend": "runpod"
     },
     {
       "id": "vast-ai",
       "name": "Vast.ai",
       "kind": "marketplace",
-      "gpus": "consumer + datacenter GPUs from many hosts",
+      "gpus": "RTX 3090/4090/5090, A6000, L40S, A100, H100 from many hosts",
       "free": "-",
       "route": "native:vast",
       "url": "https://vast.ai/pricing",
       "notes": "usually the cheapest $/h; pick reliable, verified hosts",
-      "verified": "2027-01-01"
+      "verified": "2027-01-01",
+      "free_gpus": "",
+      "gpu_families": [
+        "RTX consumer",
+        "A6000",
+        "L40S",
+        "A100",
+        "H100"
+      ],
+      "tier": "frontier",
+      "free_gpu_families": [],
+      "free_tier": null,
+      "has_free_gpus": false,
+      "route_type": "native",
+      "backend": "vast"
     },
     {
       "id": "lambda",
@@ -133,7 +289,20 @@
       "route": "skypilot:lambda",
       "url": "https://lambda.ai/pricing",
       "notes": "",
-      "verified": null
+      "verified": null,
+      "free_gpus": "",
+      "gpu_families": [
+        "A10",
+        "A100",
+        "H100",
+        "B200"
+      ],
+      "tier": "frontier",
+      "free_gpu_families": [],
+      "free_tier": null,
+      "has_free_gpus": false,
+      "route_type": "skypilot",
+      "backend": "lambda"
     },
     {
       "id": "nebius",
@@ -144,7 +313,19 @@
       "route": "skypilot:nebius",
       "url": "https://nebius.com/prices",
       "notes": "",
-      "verified": null
+      "verified": null,
+      "free_gpus": "",
+      "gpu_families": [
+        "H100",
+        "H200",
+        "B200"
+      ],
+      "tier": "frontier",
+      "free_gpu_families": [],
+      "free_tier": null,
+      "has_free_gpus": false,
+      "route_type": "skypilot",
+      "backend": "nebius"
     },
     {
       "id": "fluidstack",
@@ -155,7 +336,19 @@
       "route": "skypilot:fluidstack",
       "url": "https://www.fluidstack.io",
       "notes": "",
-      "verified": null
+      "verified": null,
+      "free_gpus": "",
+      "gpu_families": [
+        "A100",
+        "H100",
+        "H200"
+      ],
+      "tier": "frontier",
+      "free_gpu_families": [],
+      "free_tier": null,
+      "has_free_gpus": false,
+      "route_type": "skypilot",
+      "backend": "fluidstack"
     },
     {
       "id": "cudo-compute",
@@ -166,18 +359,43 @@
       "route": "skypilot:cudo",
       "url": "https://www.cudocompute.com",
       "notes": "",
-      "verified": null
+      "verified": null,
+      "free_gpus": "",
+      "gpu_families": [
+        "A40",
+        "A100",
+        "H100"
+      ],
+      "tier": "frontier",
+      "free_gpu_families": [],
+      "free_tier": null,
+      "has_free_gpus": false,
+      "route_type": "skypilot",
+      "backend": "cudo"
     },
     {
       "id": "shadeform",
       "name": "Shadeform",
       "kind": "marketplace",
-      "gpus": "aggregates ~20 GPU clouds behind one API",
+      "gpus": "A100, H100, H200, B200 from ~20 clouds behind one API",
       "free": "-",
       "route": "skypilot:shadeform",
       "url": "https://www.shadeform.ai",
       "notes": "",
-      "verified": null
+      "verified": null,
+      "free_gpus": "",
+      "gpu_families": [
+        "A100",
+        "H100",
+        "H200",
+        "B200"
+      ],
+      "tier": "frontier",
+      "free_gpu_families": [],
+      "free_tier": null,
+      "has_free_gpus": false,
+      "route_type": "skypilot",
+      "backend": "shadeform"
     },
     {
       "id": "prime-intellect",
@@ -188,7 +406,18 @@
       "route": "skypilot:primeintellect",
       "url": "https://www.primeintellect.ai",
       "notes": "",
-      "verified": null
+      "verified": null,
+      "free_gpus": "",
+      "gpu_families": [
+        "A100",
+        "H100"
+      ],
+      "tier": "frontier",
+      "free_gpu_families": [],
+      "free_tier": null,
+      "has_free_gpus": false,
+      "route_type": "skypilot",
+      "backend": "primeintellect"
     },
     {
       "id": "verda",
@@ -199,7 +428,20 @@
       "route": "skypilot:verda",
       "url": "https://verda.com",
       "notes": "",
-      "verified": null
+      "verified": null,
+      "free_gpus": "",
+      "gpu_families": [
+        "A100",
+        "H100",
+        "H200",
+        "B200"
+      ],
+      "tier": "frontier",
+      "free_gpu_families": [],
+      "free_tier": null,
+      "has_free_gpus": false,
+      "route_type": "skypilot",
+      "backend": "verda"
     },
     {
       "id": "seeweb",
@@ -210,7 +452,17 @@
       "route": "skypilot:seeweb",
       "url": "https://www.seeweb.it",
       "notes": "",
-      "verified": null
+      "verified": null,
+      "free_gpus": "",
+      "gpu_families": [
+        "Any"
+      ],
+      "tier": "any",
+      "free_gpu_families": [],
+      "free_tier": null,
+      "has_free_gpus": false,
+      "route_type": "skypilot",
+      "backend": "seeweb"
     },
     {
       "id": "together-ai-clusters",
@@ -221,7 +473,19 @@
       "route": "skypilot:kubernetes",
       "url": "https://www.together.ai",
       "notes": "exposed as Kubernetes",
-      "verified": null
+      "verified": null,
+      "free_gpus": "",
+      "gpu_families": [
+        "H100",
+        "H200",
+        "B200"
+      ],
+      "tier": "frontier",
+      "free_gpu_families": [],
+      "free_tier": null,
+      "has_free_gpus": false,
+      "route_type": "skypilot",
+      "backend": "kubernetes"
     },
     {
       "id": "coreweave",
@@ -232,18 +496,43 @@
       "route": "skypilot:kubernetes",
       "url": "https://www.coreweave.com",
       "notes": "via Kubernetes or Slurm (SUNK)",
-      "verified": null
+      "verified": null,
+      "free_gpus": "",
+      "gpu_families": [
+        "H100",
+        "H200",
+        "B200"
+      ],
+      "tier": "frontier",
+      "free_gpu_families": [],
+      "free_tier": null,
+      "has_free_gpus": false,
+      "route_type": "skypilot",
+      "backend": "kubernetes"
     },
     {
       "id": "tensordock",
       "name": "TensorDock",
       "kind": "marketplace",
-      "gpus": "consumer + datacenter GPUs",
+      "gpus": "RTX 4090, A6000, A100, H100",
       "free": "-",
       "route": "agent",
       "url": "https://www.tensordock.com",
       "notes": "start a VM, paste the join line into its startup script",
-      "verified": null
+      "verified": null,
+      "free_gpus": "",
+      "gpu_families": [
+        "RTX consumer",
+        "A6000",
+        "A100",
+        "H100"
+      ],
+      "tier": "frontier",
+      "free_gpu_families": [],
+      "free_tier": null,
+      "has_free_gpus": false,
+      "route_type": "agent",
+      "backend": null
     },
     {
       "id": "hyperbolic",
@@ -254,7 +543,19 @@
       "route": "agent",
       "url": "https://www.hyperbolic.ai",
       "notes": "",
-      "verified": null
+      "verified": null,
+      "free_gpus": "",
+      "gpu_families": [
+        "RTX consumer",
+        "H100",
+        "H200"
+      ],
+      "tier": "frontier",
+      "free_gpu_families": [],
+      "free_tier": null,
+      "has_free_gpus": false,
+      "route_type": "agent",
+      "backend": null
     },
     {
       "id": "thunder-compute",
@@ -265,7 +566,18 @@
       "route": "agent",
       "url": "https://www.thundercompute.com",
       "notes": "",
-      "verified": null
+      "verified": null,
+      "free_gpus": "",
+      "gpu_families": [
+        "A100",
+        "H100"
+      ],
+      "tier": "frontier",
+      "free_gpu_families": [],
+      "free_tier": null,
+      "has_free_gpus": false,
+      "route_type": "agent",
+      "backend": null
     },
     {
       "id": "sf-compute",
@@ -276,7 +588,18 @@
       "route": "agent",
       "url": "https://sfcompute.com",
       "notes": "Kubernetes nodes: also skypilot:kubernetes",
-      "verified": null
+      "verified": null,
+      "free_gpus": "",
+      "gpu_families": [
+        "H100",
+        "H200"
+      ],
+      "tier": "frontier",
+      "free_gpu_families": [],
+      "free_tier": null,
+      "has_free_gpus": false,
+      "route_type": "agent",
+      "backend": null
     },
     {
       "id": "salad",
@@ -287,18 +610,40 @@
       "route": "agent",
       "url": "https://salad.com",
       "notes": "containers; set the join line as the container command",
-      "verified": null
+      "verified": null,
+      "free_gpus": "",
+      "gpu_families": [
+        "RTX consumer"
+      ],
+      "tier": "entry",
+      "free_gpu_families": [],
+      "free_tier": null,
+      "has_free_gpus": false,
+      "route_type": "agent",
+      "backend": null
     },
     {
       "id": "akash-network",
       "name": "Akash Network",
       "kind": "marketplace",
-      "gpus": "decentralised consumer + datacenter GPUs",
+      "gpus": "decentralised: RTX 4090, A100, H100",
       "free": "-",
       "route": "agent",
       "url": "https://akash.network",
       "notes": "SDL deployment running the join line",
-      "verified": null
+      "verified": null,
+      "free_gpus": "",
+      "gpu_families": [
+        "RTX consumer",
+        "A100",
+        "H100"
+      ],
+      "tier": "frontier",
+      "free_gpu_families": [],
+      "free_tier": null,
+      "has_free_gpus": false,
+      "route_type": "agent",
+      "backend": null
     },
     {
       "id": "aws",
@@ -309,7 +654,24 @@
       "route": "skypilot:aws",
       "url": "https://aws.amazon.com/ec2/instance-types/",
       "notes": "spot: add @spot",
-      "verified": null
+      "verified": null,
+      "free_gpus": "",
+      "gpu_families": [
+        "T4",
+        "L4",
+        "A10",
+        "L40S",
+        "A100",
+        "H100",
+        "H200",
+        "Trainium"
+      ],
+      "tier": "frontier",
+      "free_gpu_families": [],
+      "free_tier": null,
+      "has_free_gpus": false,
+      "route_type": "skypilot",
+      "backend": "aws"
     },
     {
       "id": "google-cloud",
@@ -320,7 +682,23 @@
       "route": "skypilot:gcp",
       "url": "https://cloud.google.com/compute/gpus-pricing",
       "notes": "",
-      "verified": null
+      "verified": null,
+      "free_gpus": "",
+      "gpu_families": [
+        "T4",
+        "L4",
+        "A100",
+        "H100",
+        "H200",
+        "B200",
+        "TPU"
+      ],
+      "tier": "frontier",
+      "free_gpu_families": [],
+      "free_tier": null,
+      "has_free_gpus": false,
+      "route_type": "skypilot",
+      "backend": "gcp"
     },
     {
       "id": "azure",
@@ -331,7 +709,21 @@
       "route": "skypilot:azure",
       "url": "https://azure.microsoft.com/pricing/details/virtual-machines/",
       "notes": "",
-      "verified": null
+      "verified": null,
+      "free_gpus": "",
+      "gpu_families": [
+        "T4",
+        "A10",
+        "A100",
+        "MI300X",
+        "H100"
+      ],
+      "tier": "frontier",
+      "free_gpu_families": [],
+      "free_tier": null,
+      "has_free_gpus": false,
+      "route_type": "skypilot",
+      "backend": "azure"
     },
     {
       "id": "oracle-cloud",
@@ -342,7 +734,20 @@
       "route": "skypilot:oci",
       "url": "https://www.oracle.com/cloud/compute/gpu/",
       "notes": "",
-      "verified": null
+      "verified": null,
+      "free_gpus": "",
+      "gpu_families": [
+        "A10",
+        "A100",
+        "MI300X",
+        "H100"
+      ],
+      "tier": "frontier",
+      "free_gpu_families": [],
+      "free_tier": null,
+      "has_free_gpus": false,
+      "route_type": "skypilot",
+      "backend": "oci"
     },
     {
       "id": "ibm-cloud",
@@ -353,7 +758,19 @@
       "route": "skypilot:ibm",
       "url": "https://www.ibm.com/cloud/gpu",
       "notes": "",
-      "verified": null
+      "verified": null,
+      "free_gpus": "",
+      "gpu_families": [
+        "L4",
+        "L40S",
+        "H100"
+      ],
+      "tier": "frontier",
+      "free_gpu_families": [],
+      "free_tier": null,
+      "has_free_gpus": false,
+      "route_type": "skypilot",
+      "backend": "ibm"
     },
     {
       "id": "digitalocean",
@@ -364,7 +781,19 @@
       "route": "skypilot:paperspace",
       "url": "https://www.digitalocean.com/products/gpu-droplets",
       "notes": "",
-      "verified": null
+      "verified": null,
+      "free_gpus": "",
+      "gpu_families": [
+        "A6000",
+        "L40S",
+        "H100"
+      ],
+      "tier": "frontier",
+      "free_gpu_families": [],
+      "free_tier": null,
+      "has_free_gpus": false,
+      "route_type": "skypilot",
+      "backend": "paperspace"
     },
     {
       "id": "this-machine",
@@ -375,7 +804,19 @@
       "route": "native:local",
       "url": "",
       "notes": "",
-      "verified": null
+      "verified": null,
+      "free_gpus": "whatever you have",
+      "gpu_families": [
+        "Apple MPS"
+      ],
+      "tier": "entry",
+      "free_gpu_families": [
+        "Any"
+      ],
+      "free_tier": "any",
+      "has_free_gpus": true,
+      "route_type": "native",
+      "backend": "local"
     },
     {
       "id": "ssh-hosts",
@@ -386,7 +827,19 @@
       "route": "native:ssh",
       "url": "",
       "notes": "GPU_SWARM_SSH_HOSTS or ~/.config/gpu-swarm/hosts",
-      "verified": null
+      "verified": null,
+      "free_gpus": "whatever you have",
+      "gpu_families": [
+        "Any"
+      ],
+      "tier": "any",
+      "free_gpu_families": [
+        "Any"
+      ],
+      "free_tier": "any",
+      "has_free_gpus": true,
+      "route_type": "native",
+      "backend": "ssh"
     },
     {
       "id": "kubernetes-cluster",
@@ -397,7 +850,19 @@
       "route": "skypilot:kubernetes",
       "url": "",
       "notes": "",
-      "verified": null
+      "verified": null,
+      "free_gpus": "whatever you have",
+      "gpu_families": [
+        "Any"
+      ],
+      "tier": "any",
+      "free_gpu_families": [
+        "Any"
+      ],
+      "free_tier": "any",
+      "has_free_gpus": true,
+      "route_type": "skypilot",
+      "backend": "kubernetes"
     },
     {
       "id": "slurm-hpc-cluster",
@@ -408,7 +873,19 @@
       "route": "skypilot:slurm",
       "url": "",
       "notes": "or sbatch a job that runs the join line",
-      "verified": null
+      "verified": null,
+      "free_gpus": "your allocation",
+      "gpu_families": [
+        "Any"
+      ],
+      "tier": "any",
+      "free_gpu_families": [
+        "Any"
+      ],
+      "free_tier": "any",
+      "has_free_gpus": true,
+      "route_type": "skypilot",
+      "backend": "slurm"
     },
     {
       "id": "anything-else",
@@ -419,7 +896,19 @@
       "route": "agent",
       "url": "",
       "notes": "gpu-swarm pool join <pool> prints the line",
-      "verified": null
+      "verified": null,
+      "free_gpus": "whatever you have",
+      "gpu_families": [
+        "Any"
+      ],
+      "tier": "any",
+      "free_gpu_families": [
+        "Any"
+      ],
+      "free_tier": "any",
+      "has_free_gpus": true,
+      "route_type": "agent",
+      "backend": null
     }
   ]
 }

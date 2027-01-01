@@ -1,0 +1,502 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>free-gpu-swarm · every GPU source, one ball each</title>
+<meta name="description" content="An interactive map of free and paid GPU compute: free tiers, GPU marketplaces, clouds and your own hardware, and how free-gpu-swarm connects to each.">
+<style>
+  :root {
+    --bg: #0b0d12; --panel: #12151d; --line: #232838; --text: #e7e9ee; --muted: #8a91a5;
+    --free: #34d399; --credits: #22d3ee; --marketplace: #fbbf24; --cloud: #818cf8; --own: #f472b6;
+    --accent: #34d399;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font: 14px/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  header { display: flex; align-items: baseline; gap: 14px; padding: 14px 20px 6px; flex-wrap: wrap; }
+  header h1 { font-size: 18px; margin: 0; letter-spacing: .2px; }
+  header h1 span { color: var(--accent); }
+  header .sub { color: var(--muted); }
+  header a { color: var(--muted); margin-left: auto; }
+  .bar { display: flex; gap: 8px; padding: 6px 20px; flex-wrap: wrap; align-items: center; }
+  .views button, .chip, select, input[type=search] {
+    background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 999px;
+    padding: 6px 12px; font: inherit; cursor: pointer; }
+  .views button[aria-pressed=true] { background: var(--text); color: var(--bg); border-color: var(--text); }
+  .views button kbd { color: var(--muted); font-size: 11px; margin-left: 4px; }
+  .views button[aria-pressed=true] kbd { color: #555; }
+  .chip { padding: 4px 10px; font-size: 12.5px; display: inline-flex; align-items: center; gap: 6px; }
+  .chip[aria-pressed=false] { opacity: .38; }
+  .chip i { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+  .group-label { color: var(--muted); font-size: 12px; margin: 0 2px 0 8px; }
+  input[type=search] { cursor: text; min-width: 200px; }
+  .stats { color: var(--muted); padding: 2px 20px 0; min-height: 20px; }
+  .stats b { color: var(--text); font-weight: 600; }
+  main { position: relative; height: calc(100vh - 228px); min-height: 460px; }
+  svg { width: 100%; height: 100%; display: block; }
+  .node circle { stroke: var(--bg); stroke-width: 1.5px; cursor: pointer; transition: opacity .4s; }
+  .node.freeg circle.ring { fill: none; stroke: var(--free); stroke-width: 1.5px; stroke-dasharray: 2 2.5; opacity: .9; }
+  .node text { fill: var(--text); font-size: 11px; pointer-events: none; paint-order: stroke;
+    stroke: var(--bg); stroke-width: 3px; }
+  .node.off { opacity: .12; }
+  .node.off text { display: none; }
+  svg.v-constellation .node:not(:hover):not(.sel) text { display: none; }
+  svg.v-constellation.few .node text { display: block; }
+  .node.sel circle.core { stroke: #fff; stroke-width: 2.5px; }
+  .deco text { fill: var(--muted); font-size: 12px; }
+  .deco text.big { fill: var(--text); font-size: 13px; font-weight: 600; }
+  .deco .ring { fill: none; stroke: var(--line); }
+  .deco .grid { stroke: #1a1e2a; }
+  .links line { stroke: #394059; stroke-width: .8px; opacity: .5; }
+  .links line.free { stroke: var(--free); opacity: .7; }
+  .links line.hot { stroke: #fff; opacity: .95; stroke-width: 1.4px; }
+  .star circle { fill: #e7e9ee; cursor: pointer; }
+  .star text { fill: var(--text); font-size: 12px; font-weight: 600; paint-order: stroke; stroke: var(--bg); stroke-width: 3px; }
+  .tip { position: absolute; pointer-events: none; background: #171b26ee; border: 1px solid var(--line);
+    border-radius: 10px; padding: 8px 10px; max-width: 300px; font-size: 12.5px; display: none; }
+  .tip b { font-size: 13.5px; }
+  .tip .k { color: var(--muted); }
+  aside { position: absolute; right: 14px; top: 10px; width: 340px; max-height: calc(100% - 20px); overflow: auto;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; display: none; }
+  aside h2 { margin: 0 0 4px; font-size: 17px; }
+  aside .pill { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 11.5px; color: var(--bg); font-weight: 600; }
+  aside dl { display: grid; grid-template-columns: 92px 1fr; gap: 4px 10px; margin: 12px 0; }
+  aside dt { color: var(--muted); }
+  aside dd { margin: 0; }
+  aside pre { background: #0b0d12; border: 1px solid var(--line); border-radius: 8px; padding: 10px; white-space: pre-wrap;
+    font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; margin: 6px 0; }
+  aside button { background: var(--text); color: var(--bg); border: 0; border-radius: 8px; padding: 5px 10px; cursor: pointer; font: inherit; }
+  aside .close { position: absolute; right: 10px; top: 8px; background: none; color: var(--muted); font-size: 18px; }
+  aside a { color: var(--credits); }
+  table { border-collapse: collapse; width: calc(100% - 40px); margin: 10px 20px; font-size: 13px; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 500; position: sticky; top: 0; background: var(--bg); cursor: pointer; }
+  tr.off { display: none; }
+  #tablewrap { position: absolute; inset: 0; overflow: auto; display: none; }
+  footer { color: var(--muted); font-size: 12px; padding: 6px 20px 14px; }
+  footer a { color: var(--muted); }
+  @media (max-width: 720px) { aside { width: auto; left: 10px; } main { height: calc(100vh - 250px); } }
+</style>
+</head>
+<body>
+<header>
+  <h1><span>free</span>-gpu-swarm explorer</h1>
+  <div class="sub">Every GPU source is a ball. Filter, slice, and pick a view.</div>
+  <a href="https://github.com/neeland/free-gpu-swarm" target="_blank" rel="noopener">GitHub ↗</a>
+</header>
+
+<div class="bar views" role="toolbar" aria-label="Views">
+  <button data-view="clusters">Clusters<kbd>1</kbd></button>
+  <button data-view="orbit">Orbit<kbd>2</kbd></button>
+  <button data-view="constellation">Constellation<kbd>3</kbd></button>
+  <button data-view="spectrum">Spectrum<kbd>4</kbd></button>
+  <button data-view="matrix">Matrix<kbd>5</kbd></button>
+  <button data-view="table">Table<kbd>6</kbd></button>
+  <span class="group-label" id="slice-label">slice by</span>
+  <select id="slice" aria-label="Slice clusters by">
+    <option value="kind">kind</option>
+    <option value="route_type">how it connects</option>
+    <option value="free_tier">best free GPU</option>
+    <option value="tier">best GPU on offer</option>
+    <option value="has_free_gpus">free GPUs?</option>
+    <option value="verified_s">verified?</option>
+  </select>
+  <input type="search" id="q" placeholder="search: H100, kaggle, spot…" aria-label="Search">
+</div>
+<div class="bar" id="filters" aria-label="Filters"></div>
+<div class="stats" id="stats" aria-live="polite"></div>
+
+<main>
+  <svg id="viz" role="img" aria-label="GPU sources visualisation"></svg>
+  <div id="tablewrap"></div>
+  <div class="tip" id="tip"></div>
+  <aside id="card" aria-live="polite"></aside>
+</main>
+<footer>
+  Data: <a href="https://github.com/neeland/free-gpu-swarm/blob/main/data/gpu-sources.json">gpu-sources.json</a> (CC0).
+  Ball size = how many GPU families a source offers · dashed green ring = has free GPUs ·
+  quotas change, so check the provider's page · <a href="https://github.com/neeland/free-gpu-swarm/issues/new?template=new_provider.yml">add or correct a source</a>
+</footer>
+
+<!--DATA-BEGIN--><script id="gpu-data" type="application/json">{"schema_version":1,"license":"CC0-1.0","source":"https://github.com/neeland/free-gpu-swarm/blob/main/src/gpu_swarm/catalog.py","sources":[{"id":"kaggle","name":"Kaggle","kind":"free","gpus":"2x T4 16GB, P100, TPU v5e-8","free":"~30 GPU-h/week","route":"native:kaggle","url":"https://www.kaggle.com/code","notes":"phone-verified account; 12 h sessions","verified":null,"free_gpus":"2x T4, P100, TPU v5e-8","gpu_families":["T4","P100","TPU"],"tier":"frontier","free_gpu_families":["T4","P100","TPU"],"free_tier":"frontier","has_free_gpus":true,"route_type":"native","backend":"kaggle"},{"id":"google-colab","name":"Google Colab","kind":"free","gpus":"T4 (free); L4/A100/H100 on compute units","free":"dynamic","route":"native:colab","url":"https://colab.research.google.com","notes":"needs the colab CLI for headless use","verified":null,"free_gpus":"T4","gpu_families":["T4","L4","A100","H100"],"tier":"frontier","free_gpu_families":["T4"],"free_tier":"entry","has_free_gpus":true,"route_type":"native","backend":"colab"},{"id":"lightning-ai","name":"Lightning AI","kind":"free","gpus":"T4, L4, A10G, L40S, A100, H100","free":"monthly free credits","route":"native:lightning","url":"https://lightning.ai","notes":"Studios sleep when idle","verified":null,"free_gpus":"T4, L4 (monthly credits)","gpu_families":["T4","L4","A10","L40S","A100","H100"],"tier":"frontier","free_gpu_families":["T4","L4"],"free_tier":"datacenter","has_free_gpus":true,"route_type":"native","backend":"lightning"},{"id":"hugging-face-zerogpu","name":"Hugging Face ZeroGPU","kind":"free","gpus":"H200 / RTX PRO 6000 slices","free":"minutes/day","route":"native:hf_zerogpu","url":"https://huggingface.co/docs/hub/spaces-zerogpu","notes":"inference/eval only","verified":null,"free_gpus":"H200 slices (inference only)","gpu_families":["A6000","H200"],"tier":"frontier","free_gpu_families":["H200"],"free_tier":"frontier","has_free_gpus":true,"route_type":"native","backend":"hf_zerogpu"},{"id":"paperspace-gradient","name":"Paperspace Gradient","kind":"free","gpus":"M4000 (free); paid A100/H100","free":"free notebooks, often full","route":"agent","url":"https://www.paperspace.com/gradient","notes":"also reachable as skypilot:paperspace (paid VMs)","verified":null,"free_gpus":"M4000","gpu_families":["M4000","A100","H100"],"tier":"frontier","free_gpu_families":["M4000"],"free_tier":"entry","has_free_gpus":true,"route_type":"agent","backend":null},{"id":"sagemaker-studio-lab","name":"SageMaker Studio Lab","kind":"free","gpus":"T4","free":"a few GPU-h/day","route":"agent","url":"https://studiolab.sagemaker.aws","notes":"no API: open a terminal and paste the join line","verified":null,"free_gpus":"T4","gpu_families":["T4"],"tier":"entry","free_gpu_families":["T4"],"free_tier":"entry","has_free_gpus":true,"route_type":"agent","backend":null},{"id":"google-tpu-research-cloud","name":"Google TPU Research Cloud","kind":"free","gpus":"TPU v4/v5e pods","free":"by application","route":"skypilot:gcp","url":"https://sites.research.google/trc/","notes":"research credits for GCP TPUs","verified":null,"free_gpus":"TPU (by application)","gpu_families":["TPU"],"tier":"frontier","free_gpu_families":["TPU"],"free_tier":"frontier","has_free_gpus":true,"route_type":"skypilot","backend":"gcp"},{"id":"modal","name":"Modal","kind":"credits","gpus":"T4 ... H100, H200, B200 (up to 8/container)","free":"$30/month on Starter","route":"native:modal","url":"https://modal.com/pricing","notes":"per-second billing, 24 h per call","verified":"2027-01-01","free_gpus":"any, up to $30/month","gpu_families":["T4","H100","H200","B200"],"tier":"frontier","free_gpu_families":["Any"],"free_tier":"any","has_free_gpus":true,"route_type":"native","backend":"modal"},{"id":"hugging-face-jobs","name":"Hugging Face Jobs","kind":"credits","gpus":"T4 ... 8x H200","free":"prepaid credits","route":"native:hf_jobs","url":"https://huggingface.co/docs/huggingface_hub/guides/jobs","notes":"per-minute billing","verified":null,"free_gpus":"","gpu_families":["T4","H200"],"tier":"frontier","free_gpu_families":[],"free_tier":null,"has_free_gpus":false,"route_type":"native","backend":"hf_jobs"},{"id":"runpod","name":"RunPod","kind":"marketplace","gpus":"RTX 3090/4090/5090, A6000, L40S, A100, H100, H200, B200","free":"-","route":"native:runpod","url":"https://www.runpod.io/pricing","notes":"REST API v2; community + secure cloud","verified":"2027-01-01","free_gpus":"","gpu_families":["RTX consumer","A6000","L40S","A100","H100","H200","B200"],"tier":"frontier","free_gpu_families":[],"free_tier":null,"has_free_gpus":false,"route_type":"native","backend":"runpod"},{"id":"vast-ai","name":"Vast.ai","kind":"marketplace","gpus":"RTX 3090/4090/5090, A6000, L40S, A100, H100 from many hosts","free":"-","route":"native:vast","url":"https://vast.ai/pricing","notes":"usually the cheapest $/h; pick reliable, verified hosts","verified":"2027-01-01","free_gpus":"","gpu_families":["RTX consumer","A6000","L40S","A100","H100"],"tier":"frontier","free_gpu_families":[],"free_tier":null,"has_free_gpus":false,"route_type":"native","backend":"vast"},{"id":"lambda","name":"Lambda","kind":"cloud","gpus":"A10, A100, H100, GH200, B200","free":"-","route":"skypilot:lambda","url":"https://lambda.ai/pricing","notes":"","verified":null,"free_gpus":"","gpu_families":["A10","A100","H100","B200"],"tier":"frontier","free_gpu_families":[],"free_tier":null,"has_free_gpus":false,"route_type":"skypilot","backend":"lambda"},{"id":"nebius","name":"Nebius","kind":"cloud","gpus":"H100, H200, B200","free":"-","route":"skypilot:nebius","url":"https://nebius.com/prices","notes":"","verified":null,"free_gpus":"","gpu_families":["H100","H200","B200"],"tier":"frontier","free_gpu_families":[],"free_tier":null,"has_free_gpus":false,"route_type":"skypilot","backend":"nebius"},{"id":"fluidstack","name":"Fluidstack","kind":"cloud","gpus":"A100, H100, H200","free":"-","route":"skypilot:fluidstack","url":"https://www.fluidstack.io","notes":"","verified":null,"free_gpus":"","gpu_families":["A100","H100","H200"],"tier":"frontier","free_gpu_families":[],"free_tier":null,"has_free_gpus":false,"route_type":"skypilot","backend":"fluidstack"},{"id":"cudo-compute","name":"Cudo Compute","kind":"cloud","gpus":"A40, A100, H100","free":"-","route":"skypilot:cudo","url":"https://www.cudocompute.com","notes":"","verified":null,"free_gpus":"","gpu_families":["A40","A100","H100"],"tier":"frontier","free_gpu_families":[],"free_tier":null,"has_free_gpus":false,"route_type":"skypilot","backend":"cudo"},{"id":"shadeform","name":"Shadeform","kind":"marketplace","gpus":"A100, H100, H200, B200 from ~20 clouds behind one API","free":"-","route":"skypilot:shadeform","url":"https://www.shadeform.ai","notes":"","verified":null,"free_gpus":"","gpu_families":["A100","H100","H200","B200"],"tier":"frontier","free_gpu_families":[],"free_tier":null,"has_free_gpus":false,"route_type":"skypilot","backend":"shadeform"},{"id":"prime-intellect","name":"Prime Intellect","kind":"marketplace","gpus":"aggregated H100/A100 across providers","free":"-","route":"skypilot:primeintellect","url":"https://www.primeintellect.ai","notes":"","verified":null,"free_gpus":"","gpu_families":["A100","H100"],"tier":"frontier","free_gpu_families":[],"free_tier":null,"has_free_gpus":false,"route_type":"skypilot","backend":"primeintellect"},{"id":"verda","name":"Verda (ex DataCrunch)","kind":"cloud","gpus":"A100, H100, H200, B200","free":"-","route":"skypilot:verda","url":"https://verda.com","notes":"","verified":null,"free_gpus":"","gpu_families":["A100","H100","H200","B200"],"tier":"frontier","free_gpu_families":[],"free_tier":null,"has_free_gpus":false,"route_type":"skypilot","backend":"verda"},{"id":"seeweb","name":"Seeweb","kind":"cloud","gpus":"EU GPUs","free":"-","route":"skypilot:seeweb","url":"https://www.seeweb.it","notes":"","verified":null,"free_gpus":"","gpu_families":["Any"],"tier":"any","free_gpu_families":[],"free_tier":null,"has_free_gpus":false,"route_type":"skypilot","backend":"seeweb"},{"id":"together-ai-clusters","name":"Together AI clusters","kind":"cloud","gpus":"H100, H200, B200 clusters","free":"-","route":"skypilot:kubernetes","url":"https://www.together.ai","notes":"exposed as Kubernetes","verified":null,"free_gpus":"","gpu_families":["H100","H200","B200"],"tier":"frontier","free_gpu_families":[],"free_tier":null,"has_free_gpus":false,"route_type":"skypilot","backend":"kubernetes"},{"id":"coreweave","name":"CoreWeave","kind":"cloud","gpus":"H100, H200, GB200","free":"-","route":"skypilot:kubernetes","url":"https://www.coreweave.com","notes":"via Kubernetes or Slurm (SUNK)","verified":null,"free_gpus":"","gpu_families":["H100","H200","B200"],"tier":"frontier","free_gpu_families":[],"free_tier":null,"has_free_gpus":false,"route_type":"skypilot","backend":"kubernetes"},{"id":"tensordock","name":"TensorDock","kind":"marketplace","gpus":"RTX 4090, A6000, A100, H100","free":"-","route":"agent","url":"https://www.tensordock.com","notes":"start a VM, paste the join line into its startup script","verified":null,"free_gpus":"","gpu_families":["RTX consumer","A6000","A100","H100"],"tier":"frontier","free_gpu_families":[],"free_tier":null,"has_free_gpus":false,"route_type":"agent","backend":null},{"id":"hyperbolic","name":"Hyperbolic","kind":"marketplace","gpus":"H100, H200, RTX 4090","free":"-","route":"agent","url":"https://www.hyperbolic.ai","notes":"","verified":null,"free_gpus":"","gpu_families":["RTX consumer","H100","H200"],"tier":"frontier","free_gpu_families":[],"free_tier":null,"has_free_gpus":false,"route_type":"agent","backend":null},{"id":"thunder-compute","name":"Thunder Compute","kind":"cloud","gpus":"A100, H100 (virtualised)","free":"-","route":"agent","url":"https://www.thundercompute.com","notes":"","verified":null,"free_gpus":"","gpu_families":["A100","H100"],"tier":"frontier","free_gpu_families":[],"free_tier":null,"has_free_gpus":false,"route_type":"agent","backend":null},{"id":"sf-compute","name":"SF Compute","kind":"marketplace","gpus":"H100/H200 by the hour, spot-like","free":"-","route":"agent","url":"https://sfcompute.com","notes":"Kubernetes nodes: also skypilot:kubernetes","verified":null,"free_gpus":"","gpu_families":["H100","H200"],"tier":"frontier","free_gpu_families":[],"free_tier":null,"has_free_gpus":false,"route_type":"agent","backend":null},{"id":"salad","name":"Salad","kind":"marketplace","gpus":"consumer GPUs (RTX 30/40 series)","free":"-","route":"agent","url":"https://salad.com","notes":"containers; set the join line as the container command","verified":null,"free_gpus":"","gpu_families":["RTX consumer"],"tier":"entry","free_gpu_families":[],"free_tier":null,"has_free_gpus":false,"route_type":"agent","backend":null},{"id":"akash-network","name":"Akash Network","kind":"marketplace","gpus":"decentralised: RTX 4090, A100, H100","free":"-","route":"agent","url":"https://akash.network","notes":"SDL deployment running the join line","verified":null,"free_gpus":"","gpu_families":["RTX consumer","A100","H100"],"tier":"frontier","free_gpu_families":[],"free_tier":null,"has_free_gpus":false,"route_type":"agent","backend":null},{"id":"aws","name":"AWS","kind":"cloud","gpus":"T4 (g4dn), A10G (g5), L4 (g6), L40S, A100, H100, H200, Trainium","free":"-","route":"skypilot:aws","url":"https://aws.amazon.com/ec2/instance-types/","notes":"spot: add @spot","verified":null,"free_gpus":"","gpu_families":["T4","L4","A10","L40S","A100","H100","H200","Trainium"],"tier":"frontier","free_gpu_families":[],"free_tier":null,"has_free_gpus":false,"route_type":"skypilot","backend":"aws"},{"id":"google-cloud","name":"Google Cloud","kind":"cloud","gpus":"T4, L4, A100, H100, H200, B200, TPUs","free":"$300 trial credit","route":"skypilot:gcp","url":"https://cloud.google.com/compute/gpus-pricing","notes":"","verified":null,"free_gpus":"","gpu_families":["T4","L4","A100","H100","H200","B200","TPU"],"tier":"frontier","free_gpu_families":[],"free_tier":null,"has_free_gpus":false,"route_type":"skypilot","backend":"gcp"},{"id":"azure","name":"Azure","kind":"cloud","gpus":"T4, A10, A100, H100, MI300X","free":"$200 trial credit","route":"skypilot:azure","url":"https://azure.microsoft.com/pricing/details/virtual-machines/","notes":"","verified":null,"free_gpus":"","gpu_families":["T4","A10","A100","MI300X","H100"],"tier":"frontier","free_gpu_families":[],"free_tier":null,"has_free_gpus":false,"route_type":"skypilot","backend":"azure"},{"id":"oracle-cloud","name":"Oracle Cloud","kind":"cloud","gpus":"A10, A100, H100, MI300X","free":"trial credit","route":"skypilot:oci","url":"https://www.oracle.com/cloud/compute/gpu/","notes":"","verified":null,"free_gpus":"","gpu_families":["A10","A100","MI300X","H100"],"tier":"frontier","free_gpu_families":[],"free_tier":null,"has_free_gpus":false,"route_type":"skypilot","backend":"oci"},{"id":"ibm-cloud","name":"IBM Cloud","kind":"cloud","gpus":"L4, L40S, H100","free":"-","route":"skypilot:ibm","url":"https://www.ibm.com/cloud/gpu","notes":"","verified":null,"free_gpus":"","gpu_families":["L4","L40S","H100"],"tier":"frontier","free_gpu_families":[],"free_tier":null,"has_free_gpus":false,"route_type":"skypilot","backend":"ibm"},{"id":"digitalocean","name":"DigitalOcean (Paperspace)","kind":"cloud","gpus":"H100, L40S, RTX 6000 Ada","free":"-","route":"skypilot:paperspace","url":"https://www.digitalocean.com/products/gpu-droplets","notes":"","verified":null,"free_gpus":"","gpu_families":["A6000","L40S","H100"],"tier":"frontier","free_gpu_families":[],"free_tier":null,"has_free_gpus":false,"route_type":"skypilot","backend":"paperspace"},{"id":"this-machine","name":"This machine","kind":"own","gpus":"CUDA GPU or Apple MPS","free":"free","route":"native:local","url":"","notes":"","verified":null,"free_gpus":"whatever you have","gpu_families":["Apple MPS"],"tier":"entry","free_gpu_families":["Any"],"free_tier":"any","has_free_gpus":true,"route_type":"native","backend":"local"},{"id":"ssh-hosts","name":"SSH hosts","kind":"own","gpus":"workstations, lab servers, friends' PCs","free":"free","route":"native:ssh","url":"","notes":"GPU_SWARM_SSH_HOSTS or ~/.config/gpu-swarm/hosts","verified":null,"free_gpus":"whatever you have","gpu_families":["Any"],"tier":"any","free_gpu_families":["Any"],"free_tier":"any","has_free_gpus":true,"route_type":"native","backend":"ssh"},{"id":"kubernetes-cluster","name":"Kubernetes cluster","kind":"own","gpus":"whatever the cluster has","free":"-","route":"skypilot:kubernetes","url":"","notes":"","verified":null,"free_gpus":"whatever you have","gpu_families":["Any"],"tier":"any","free_gpu_families":["Any"],"free_tier":"any","has_free_gpus":true,"route_type":"skypilot","backend":"kubernetes"},{"id":"slurm-hpc-cluster","name":"Slurm / HPC cluster","kind":"own","gpus":"university or company HPC","free":"allocation","route":"skypilot:slurm","url":"","notes":"or sbatch a job that runs the join line","verified":null,"free_gpus":"your allocation","gpu_families":["Any"],"tier":"any","free_gpu_families":["Any"],"free_tier":"any","has_free_gpus":true,"route_type":"skypilot","backend":"slurm"},{"id":"anything-else","name":"Anything else","kind":"own","gpus":"any Linux box or notebook with outbound HTTPS","free":"-","route":"agent","url":"","notes":"gpu-swarm pool join <pool> prints the line","verified":null,"free_gpus":"whatever you have","gpu_families":["Any"],"tier":"any","free_gpu_families":["Any"],"free_tier":"any","has_free_gpus":true,"route_type":"agent","backend":null}]}</script><!--DATA-END-->
+<script src="https://cdn.jsdelivr.net/npm/d3@7/dist/d3.min.js"></script>
+<script>
+(() => {
+const DATA = JSON.parse(document.getElementById("gpu-data").textContent);
+const KINDS = ["free", "credits", "own", "marketplace", "cloud"];
+const KIND_LABEL = {free: "Free tier", credits: "Monthly credits", own: "Your hardware", marketplace: "Marketplace", cloud: "Cloud"};
+const ROUTES = ["native", "skypilot", "agent"];
+const ROUTE_LABEL = {native: "gpu-swarm starts it", skypilot: "via SkyPilot", agent: "paste the agent line"};
+const TIERS = ["frontier", "datacenter", "entry", "any"];
+const TIER_LABEL = {frontier: "Frontier (H100+, TPU)", datacenter: "Datacenter (A100, L40S, L4…)", entry: "Entry (T4, RTX, M4000)", any: "Whatever you have", none: "No free GPUs"};
+const FAMILIES = ["T4", "P100", "M4000", "RTX consumer", "L4", "A10", "A40", "A6000", "L40S", "A100", "MI300X", "H100", "H200", "B200", "TPU", "Trainium", "Apple MPS", "Any"];
+const color = k => getComputedStyle(document.documentElement).getPropertyValue("--" + k).trim();
+const still = /(^|[#&])still=1/.test(location.hash);
+const reduced = still || matchMedia("(prefers-reduced-motion: reduce)").matches;
+const PAD = {clusters: 15, orbit: 9, constellation: 4, spectrum: 13, matrix: .5};
+
+const nodes = DATA.sources.map(d => ({
+  ...d,
+  free_tier: d.free_tier || "none",
+  has_free_gpus: d.has_free_gpus ? "free GPUs" : "paid only",
+  verified_s: d.verified ? "verified" : "not yet verified",
+  r: 7 + 3.1 * Math.sqrt(d.gpu_families.filter(f => f !== "Any").length || 1.6),
+}));
+const GROUP_LABEL = {
+  kind: k => KIND_LABEL[k], route_type: k => ROUTE_LABEL[k], tier: k => TIER_LABEL[k], free_tier: k => TIER_LABEL[k],
+  has_free_gpus: k => k, verified_s: k => k,
+};
+const GROUP_ORDER = {
+  kind: KINDS, route_type: ROUTES, tier: TIERS, free_tier: [...TIERS, "none"],
+  has_free_gpus: ["free GPUs", "paid only"], verified_s: ["verified", "not yet verified"],
+};
+
+// ------------------------------------------------------------ state (mirrored in the URL hash)
+const state = {view: "clusters", slice: "kind", kinds: new Set(KINDS), routes: new Set(ROUTES),
+               fams: new Set(), freeOnly: false, q: "", sel: null};
+function readHash() {
+  const p = new URLSearchParams(location.hash.slice(1));
+  if (p.get("view")) state.view = p.get("view");
+  if (p.get("slice")) state.slice = p.get("slice");
+  if (p.get("kinds")) state.kinds = new Set(p.get("kinds").split(",").filter(Boolean));
+  if (p.get("routes")) state.routes = new Set(p.get("routes").split(",").filter(Boolean));
+  if (p.get("gpu")) state.fams = new Set(p.get("gpu").split(","));
+  state.freeOnly = p.get("free") === "1";
+  state.q = p.get("q") || "";
+  state.sel = p.get("sel");
+}
+function writeHash() {
+  const p = new URLSearchParams({view: state.view, slice: state.slice});
+  if (state.kinds.size !== KINDS.length) p.set("kinds", [...state.kinds].join(","));
+  if (state.routes.size !== ROUTES.length) p.set("routes", [...state.routes].join(","));
+  if (state.fams.size) p.set("gpu", [...state.fams].join(","));
+  if (state.freeOnly) p.set("free", "1");
+  if (state.q) p.set("q", state.q);
+  if (state.sel) p.set("sel", state.sel);
+  history.replaceState(null, "", "#" + p.toString());
+}
+
+function matches(d) {
+  if (!state.kinds.has(d.kind) || !state.routes.has(d.route_type)) return false;
+  if (state.freeOnly && d.has_free_gpus !== "free GPUs") return false;
+  if (state.fams.size && !d.gpu_families.some(f => state.fams.has(f))) return false;
+  if (state.q) {
+    const hay = [d.name, d.gpus, d.free, d.free_gpus, d.route, d.notes, d.kind].join(" ").toLowerCase();
+    if (!state.q.toLowerCase().split(/\s+/).every(t => hay.includes(t))) return false;
+  }
+  return true;
+}
+
+// ------------------------------------------------------------ controls
+const filters = d3.select("#filters");
+function chipGroup(label, items, set, key, dot) {
+  filters.append("span").attr("class", "group-label").text(label);
+  filters.selectAll(null).data(items).join("button").attr("class", "chip").attr("data-" + key, d => d)
+    .attr("aria-pressed", d => set.has(d))
+    .html(d => (dot ? `<i style="background:${color(d)}"></i>` : "") + dot?.(d))
+    .on("click", (e, d) => {
+      if (e.altKey || e.metaKey) { set.clear(); set.add(d); }        // alt/cmd-click: only this one
+      else if (set.has(d)) set.delete(d); else set.add(d);
+      refresh();
+    });
+}
+chipGroup("kind", KINDS, state.kinds, "kind", k => KIND_LABEL[k]);
+chipGroup("connects", ROUTES, state.routes, "route", null);
+filters.selectAll("button[data-route]").html(d => ROUTE_LABEL[d]);
+filters.append("span").attr("class", "group-label").text("GPU");
+filters.selectAll(null).data(FAMILIES.filter(f => nodes.some(n => n.gpu_families.includes(f)))).join("button")
+  .attr("class", "chip").attr("data-fam", d => d).text(d => d)
+  .on("click", (e, d) => { state.fams.has(d) ? state.fams.delete(d) : state.fams.add(d); refresh(); });
+filters.append("button").attr("class", "chip").attr("id", "freeonly").text("only free GPUs")
+  .on("click", () => { state.freeOnly = !state.freeOnly; refresh(); });
+filters.append("button").attr("class", "chip").attr("id", "reset").attr("aria-pressed", "true").text("reset")
+  .on("click", () => { state.kinds = new Set(KINDS); state.routes = new Set(ROUTES); state.fams.clear();
+    state.freeOnly = false; state.q = ""; d3.select("#q").property("value", ""); rebuildChips(); refresh(); });
+function rebuildChips() {
+  filters.selectAll("button[data-kind]").attr("aria-pressed", d => state.kinds.has(d));
+  filters.selectAll("button[data-route]").attr("aria-pressed", d => state.routes.has(d));
+  filters.selectAll("button[data-fam]").attr("aria-pressed", d => state.fams.size === 0 || state.fams.has(d));
+  d3.select("#freeonly").attr("aria-pressed", state.freeOnly);
+}
+d3.selectAll(".views button").on("click", function () { setView(this.dataset.view); });
+d3.select("#slice").on("change", function () { state.slice = this.value; refresh(); });
+d3.select("#q").on("input", function () { state.q = this.value.trim(); refresh(); });
+addEventListener("keydown", e => {
+  if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT") return;
+  const v = ["clusters", "orbit", "constellation", "spectrum", "matrix", "table"][+e.key - 1];
+  if (v) setView(v);
+  if (e.key === "Escape") select(null);
+  if (e.key === "/") { e.preventDefault(); document.getElementById("q").focus(); }
+});
+
+// ------------------------------------------------------------ svg scaffolding
+const svg = d3.select("#viz");
+const gDeco = svg.append("g").attr("class", "deco");
+const gLinks = svg.append("g").attr("class", "links");
+const gStars = svg.append("g");
+const gNodes = svg.append("g");
+const tip = d3.select("#tip");
+let W = 0, H = 0;
+
+const node = gNodes.selectAll("g").data(nodes, d => d.id).join("g")
+  .attr("class", d => "node" + (d.has_free_gpus === "free GPUs" ? " freeg" : ""))
+  .attr("tabindex", 0).attr("role", "button").attr("aria-label", d => d.name)
+  .on("mouseenter", (e, d) => showTip(e, d)).on("mousemove", moveTip).on("mouseleave", hideTip)
+  .on("click", (e, d) => select(d.id)).on("keydown", (e, d) => { if (e.key === "Enter") select(d.id); })
+  .call(d3.drag()
+    .on("start", (e, d) => { if (!e.active) sim.alphaTarget(.25).restart(); d.fx = d.x; d.fy = d.y; })
+    .on("drag", (e, d) => { d.fx = e.x; d.fy = e.y; })
+    .on("end", (e, d) => { if (!e.active) sim.alphaTarget(0); d.fx = d.fy = null; }));
+node.append("circle").attr("class", "ring").attr("r", 0);
+node.append("circle").attr("class", "core").attr("r", 0).attr("fill", d => color(d.kind));
+node.append("text").attr("text-anchor", "middle");
+
+function radius(d) {
+  const base = d.on ? d.r : 3;
+  return state.view === "matrix" ? Math.min(base, rowH / 2 - 1.5) : base;
+}
+function drawNodes() {
+  node.classed("off", d => !d.on).classed("sel", d => d.id === state.sel);
+  const tr = sel => reduced ? sel : sel.transition().duration(500);
+  tr(node.select("circle.core")).attr("r", radius);
+  tr(node.select("circle.ring")).attr("r", d => radius(d) + 3.5);
+  node.select("text").text(d => d.name.replace(/ \(.*\)$/, "")).attr("dy", d => state.view === "matrix" ? 4 : radius(d) + 12)
+    .attr("text-anchor", state.view === "matrix" ? "start" : "middle").attr("dx", d => state.view === "matrix" ? radius(d) + 6 : 0);
+}
+
+// ------------------------------------------------------------ physics
+nodes.forEach((n, i) => { n.tx = n.x = 400 + 60 * Math.cos(i); n.ty = n.y = 300 + 60 * Math.sin(i); });  // never NaN
+const sim = d3.forceSimulation(nodes)
+  .force("x", d3.forceX(d => d.tx).strength(.12))
+  .force("y", d3.forceY(d => d.ty).strength(.12))
+  .force("collide", d3.forceCollide(d => radius(d) + (d.on ? PAD[state.view] ?? 3 : 1)).iterations(3))
+  .alphaDecay(.028)
+  .on("tick", tick);
+function tick() {
+  node.attr("transform", d => `translate(${d.x},${d.y})`);
+  if (state.view === "constellation") {
+    gLinks.selectAll("line").attr("x1", l => l.s.x).attr("y1", l => l.s.y);
+  } else if (state.view === "orbit") {
+    gLinks.selectAll("line").attr("x2", l => l.s.x).attr("y2", l => l.s.y);
+  }
+}
+
+// ------------------------------------------------------------ views
+let rowH = 18, orbitTimer = null;
+const views = {
+  clusters() {
+    const key = state.slice, order = GROUP_ORDER[key];
+    const groups = order.filter(g => nodes.some(n => String(n[key]) === String(g)));
+    const cols = W / H > 1.5 && groups.length <= 6 ? groups.length : Math.ceil(Math.sqrt(groups.length * W / H));
+    const rows = Math.ceil(groups.length / cols);
+    const cx = i => (i % cols + .5) * W / cols, cy = i => (Math.floor(i / cols) + (rows === 1 ? .52 : .58)) * H / rows;
+    nodes.forEach(n => { const i = groups.indexOf(String(n[key])); n.tx = cx(i); n.ty = cy(i); });
+    const spread = g => Math.sqrt(d3.sum(nodes.filter(n => String(n[key]) === String(g)), n => (radius(n) + (n.on ? PAD.clusters : 1)) ** 2)) * 1.05;
+    gDeco.selectAll("text").data(groups, g => g).join("text").attr("class", "big").attr("text-anchor", "middle")
+      .attr("x", (g, i) => cx(i)).attr("y", (g, i) => cy(i) - spread(g) - 16)
+      .text(g => `${GROUP_LABEL[key](g)}  ·  ${nodes.filter(n => n.on && String(n[key]) === String(g)).length}`);
+  },
+  orbit() {
+    const cx = W / 2, cy = H / 2, R = Math.min(W, H) * .46;
+    const radii = {native: R * .33, skypilot: R * .66, agent: R * .97};
+    const sector = k => KINDS.indexOf(k) / KINDS.length * 2 * Math.PI;
+    const spin = performance.now() / 60000 * (reduced ? 0 : 1);
+    ROUTES.forEach(rt => {
+      const members = nodes.filter(n => n.route_type === rt).sort((a, b) => KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind));
+      members.forEach((n, i) => {
+        const a = sector(n.kind) * .15 + i / members.length * 2 * Math.PI + spin * (rt === "skypilot" ? -1 : 1);
+        n.tx = cx + radii[rt] * Math.cos(a); n.ty = cy + radii[rt] * Math.sin(a);
+      });
+    });
+    gDeco.selectAll("circle").data(ROUTES).join("circle").attr("class", "ring").attr("cx", cx).attr("cy", cy).attr("r", rt => radii[rt]);
+    gDeco.selectAll("text").data(["your pool", ...ROUTES]).join("text").attr("text-anchor", "middle")
+      .attr("class", t => t === "your pool" ? "big" : null)
+      .attr("x", cx).attr("y", t => t === "your pool" ? cy + 5 : cy - radii[t] - 8)
+      .text(t => t === "your pool" ? "⬤ your pool" : ROUTE_LABEL[t]);
+    gLinks.selectAll("line").data(nodes.filter(n => n.on).map(s => ({s})), l => l.s.id).join("line")
+      .attr("x1", cx).attr("y1", cy).attr("class", l => l.s.has_free_gpus === "free GPUs" ? "free" : null);
+    if (!orbitTimer && !reduced) orbitTimer = d3.interval(() => { if (state.view === "orbit") { views.orbit(); sim.alpha(.08).restart(); } }, 900);
+  },
+  constellation() {
+    const cx = W / 2, cy = H / 2, R = Math.min(W, H) * .44;
+    const fams = FAMILIES.filter(f => nodes.some(n => n.gpu_families.includes(f)));
+    const pos = {};
+    fams.forEach((f, i) => { const a = -Math.PI / 2 + i / fams.length * 2 * Math.PI; pos[f] = [cx + R * Math.cos(a), cy + R * Math.sin(a)]; });
+    nodes.forEach(n => {
+      const ps = n.gpu_families.map(f => pos[f]);
+      const mx = d3.mean(ps, p => p[0]), my = d3.mean(ps, p => p[1]);
+      n.tx = cx + (mx - cx) * .55; n.ty = cy + (my - cy) * .55;
+    });
+    const links = [];
+    nodes.filter(n => n.on).forEach(s => s.gpu_families.forEach(f =>
+      links.push({s, f, free: s.free_gpu_families.includes(f), x: pos[f][0], y: pos[f][1]})));
+    gLinks.selectAll("line").data(links, l => l.s.id + l.f).join("line")
+      .attr("x2", l => l.x).attr("y2", l => l.y).attr("class", l => l.free ? "free" : null);
+    const star = gStars.selectAll("g").data(fams, f => f).join(enter => {
+      const g = enter.append("g").attr("class", "star");
+      g.append("circle").attr("r", 5); g.append("text").attr("dy", -10).attr("text-anchor", "middle");
+      return g;
+    }).attr("transform", f => `translate(${pos[f]})`)
+      .on("mouseenter", (e, f) => gLinks.selectAll("line").classed("hot", l => l.f === f))
+      .on("mouseleave", () => gLinks.selectAll("line").classed("hot", false))
+      .on("click", (e, f) => { state.fams.has(f) ? state.fams.delete(f) : state.fams.add(f); refresh(); });
+    star.select("text").text(f => `${f} · ${nodes.filter(n => n.on && n.gpu_families.includes(f)).length}`);
+    star.select("circle").attr("r", f => 3 + 1.4 * Math.sqrt(nodes.filter(n => n.on && n.gpu_families.includes(f)).length));
+    gDeco.selectAll("text").data(["Sources sit between the GPUs they offer. Green links = free. Hover a ball for its name, click a star to filter."]).join("text")
+      .attr("x", 16).attr("y", H - 14).text(t => t);
+  },
+  spectrum() {
+    const xs = d3.scalePoint(["own", "free", "credits", "marketplace", "cloud"], [W * .1, W * .9]);
+    const ys = d3.scalePoint(TIERS, [H * .12, H * .8]);
+    nodes.forEach(n => { n.tx = xs(n.kind); n.ty = ys(n.tier); });
+    const labels = [
+      ...xs.domain().map(k => ({x: xs(k), y: H - 30, t: KIND_LABEL[k], cls: "big"})),
+      {x: W * .1, y: H - 10, t: "← costs you nothing", cls: null}, {x: W * .9, y: H - 10, t: "costs money →", cls: null},
+      ...TIERS.map(t => ({x: 10, y: ys(t), t: TIER_LABEL[t].split(" (")[0], cls: null, a: "start"})),
+    ];
+    gDeco.selectAll("text").data(labels).join("text").attr("x", d => d.x).attr("y", d => d.y)
+      .attr("text-anchor", d => d.a || "middle").attr("class", d => d.cls).text(d => d.t);
+    gDeco.selectAll("line").data(TIERS).join("line").attr("class", "grid")
+      .attr("x1", W * .06).attr("x2", W * .94).attr("y1", t => ys(t)).attr("y2", t => ys(t));
+  },
+  matrix() {
+    const sorted = [...nodes].sort((a, b) => (b.on - a.on) || KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind) || a.name.localeCompare(b.name));
+    const top = 46, left = 16;
+    rowH = Math.max(12, Math.min(22, (H - top - 10) / sorted.length));
+    const fams = FAMILIES.filter(f => nodes.some(n => n.gpu_families.includes(f)));
+    const colX = d3.scalePoint(fams, [Math.max(260, W * .3), W - 30]);
+    sorted.forEach((n, i) => { n.tx = left + 12; n.ty = top + i * rowH; n.row = i; });
+    gDeco.selectAll("text").data(fams, f => f).join("text").attr("text-anchor", "start")
+      .attr("transform", f => `translate(${colX(f)},${top - 14}) rotate(-35)`).text(f => f);
+    const cells = [];
+    sorted.forEach(n => n.gpu_families.forEach(f => cells.push({n, f, free: n.free_gpu_families.includes(f)})));
+    gDeco.selectAll("circle").data(cells, c => c.n.id + c.f).join("circle")
+      .attr("cx", c => colX(c.f)).attr("cy", c => top + c.n.row * rowH).attr("r", Math.max(3, rowH / 3.2))
+      .attr("fill", c => c.free ? color("free") : "none").attr("stroke", c => color(c.n.kind))
+      .attr("opacity", c => c.n.on ? .95 : .08);
+    gDeco.selectAll("line").data(sorted, n => n.id).join("line").attr("class", "grid")
+      .attr("x1", colX.range()[0] - 12).attr("x2", W - 18).attr("y1", n => top + n.row * rowH).attr("y2", n => top + n.row * rowH);
+  },
+};
+
+function clearDeco() { gDeco.selectAll("*").remove(); gLinks.selectAll("*").remove(); gStars.selectAll("*").remove(); }
+function setView(v) {
+  if (!views[v] && v !== "table") v = "clusters";
+  const changed = v !== state.view;
+  state.view = v;
+  if (changed) clearDeco();
+  d3.selectAll(".views button").attr("aria-pressed", function () { return this.dataset.view === v; });
+  d3.select("#slice").style("display", v === "clusters" ? null : "none");
+  d3.select("#slice-label").style("display", v === "clusters" ? null : "none");
+  refresh();
+}
+
+// ------------------------------------------------------------ table view (accessible, sortable)
+let sortKey = "kind";
+function drawTable() {
+  const cols = [["name", "Source"], ["kind", "Kind"], ["free_gpus", "Free GPUs"], ["free", "Free quota"], ["gpus", "GPUs on offer"],
+                ["route", "Connects via"], ["verified", "Verified"]];
+  const rows = [...nodes].sort((a, b) => String(a[sortKey] || "~").localeCompare(String(b[sortKey] || "~")));
+  const html = `<table><thead><tr>${cols.map(([k, l]) => `<th data-k="${k}" scope="col">${l}${k === sortKey ? " ↓" : ""}</th>`).join("")}</tr></thead><tbody>` +
+    rows.map(d => `<tr class="${d.on ? "" : "off"}" data-id="${d.id}"><td><a href="${d.url || "#"}" target="_blank" rel="noopener" style="color:${color(d.kind)}">${d.name}</a></td>` +
+      `<td>${KIND_LABEL[d.kind]}</td><td>${d.free_gpus || "-"}</td><td>${d.free}</td><td>${d.gpus}</td><td><code>${d.route}</code></td><td>${d.verified || "-"}</td></tr>`).join("") +
+    "</tbody></table>";
+  d3.select("#tablewrap").html(html).selectAll("th").on("click", function () { sortKey = this.dataset.k; drawTable(); });
+}
+
+// ------------------------------------------------------------ tooltip + detail card
+function showTip(e, d) {
+  tip.style("display", "block").html(`<b>${d.name}</b><br><span class="k">${KIND_LABEL[d.kind]} · ${ROUTE_LABEL[d.route_type]}</span><br>` +
+    `${d.gpus}<br><span class="k">free:</span> ${d.free_gpus || "none"}${d.free && d.free !== "-" ? ` <span class="k">(${d.free})</span>` : ""}`);
+  moveTip(e);
+}
+function moveTip(e) {
+  const b = document.querySelector("main").getBoundingClientRect();
+  tip.style("left", Math.min(e.clientX - b.left + 14, b.width - 310) + "px").style("top", (e.clientY - b.top + 14) + "px");
+}
+function hideTip() { tip.style("display", "none"); }
+
+function connectCommand(d) {
+  if (d.route_type === "native") {
+    const paid = !["free", "own"].includes(d.kind) && d.backend !== "modal" ? "" : "";
+    const flag = ["vast", "runpod", "modal", "hf_jobs"].includes(d.backend) ? " --allow-paid --budget-usd 5" : "";
+    if (d.backend === "hf_zerogpu") return "# inference/eval only: deploy spaces/zerogpu_eval\ngpu-swarm setup hf";
+    const setup = ["kaggle", "colab", "lightning", "ssh", "modal", "vast", "runpod"].includes(d.backend) ? `gpu-swarm setup ${d.backend}\n` : "";
+    return `${setup}gpu-swarm pool up you/pool --on ${d.backend}${flag} --max-hours 2` + paid;
+  }
+  if (d.route_type === "skypilot") {
+    return `pip install "skypilot[${d.backend}]" && sky check\n` +
+      `gpu-swarm pool up you/pool --on skypilot --allow-paid --budget-usd 10 \\\n  --gpus skypilot=${d.backend}/H100:1 --max-hours 2`;
+  }
+  return "# on the machine (or in a notebook cell):\ngpu-swarm pool join you/pool --notebook";
+}
+function select(id) {
+  state.sel = id;
+  const card = d3.select("#card");
+  const d = nodes.find(n => n.id === id);
+  if (!d) { card.style("display", "none"); drawNodes(); writeHash(); return; }
+  const cmd = connectCommand(d);
+  card.style("display", "block").html(`<button class="close" aria-label="Close">×</button>
+    <h2>${d.name}</h2>
+    <span class="pill" style="background:${color(d.kind)}">${KIND_LABEL[d.kind]}</span>
+    <dl>
+      <dt>GPUs</dt><dd>${d.gpus}</dd>
+      <dt>Free GPUs</dt><dd>${d.free_gpus || "none"}</dd>
+      <dt>Free quota</dt><dd>${d.free}</dd>
+      <dt>Connects</dt><dd>${ROUTE_LABEL[d.route_type]} <code>${d.route}</code></dd>
+      ${d.notes ? `<dt>Notes</dt><dd>${d.notes}</dd>` : ""}
+      <dt>Verified</dt><dd>${d.verified || "not yet, please check the provider's page"}</dd>
+      ${d.url ? `<dt>Page</dt><dd><a href="${d.url}" target="_blank" rel="noopener">${d.url.replace(/^https?:\/\//, "")}</a></dd>` : ""}
+    </dl>
+    <div>Connect it:</div><pre>${cmd}</pre><button id="copy">Copy</button>`);
+  card.select(".close").on("click", () => select(null));
+  card.select("#copy").on("click", function () { navigator.clipboard.writeText(cmd); this.textContent = "Copied"; });
+  drawNodes(); writeHash();
+}
+
+// ------------------------------------------------------------ refresh
+function refresh() {
+  nodes.forEach(n => { n.on = matches(n); });
+  rebuildChips();
+  const on = nodes.filter(n => n.on);
+  d3.select("#stats").html(`<b>${on.length}</b> of ${nodes.length} sources · <b>${on.filter(n => n.has_free_gpus === "free GPUs").length}</b> with free GPUs · ` +
+    `<b>${on.filter(n => n.route_type === "native").length}</b> started by gpu-swarm, <b>${on.filter(n => n.route_type === "skypilot").length}</b> via SkyPilot, ` +
+    `<b>${on.filter(n => n.route_type === "agent").length}</b> by pasting the agent line`);
+  const table = state.view === "table";
+  d3.select("#viz").style("display", table ? "none" : null);
+  d3.select("#tablewrap").style("display", table ? "block" : "none");
+  writeHash();
+  if (table) { drawTable(); return; }
+  svg.attr("class", "v-" + state.view).classed("few", on.length <= 14);
+  views[state.view]();
+  drawNodes();
+  sim.force("collide").radius(d => radius(d) + (d.on ? PAD[state.view] ?? 3 : 1));
+  const strength = state.view === "matrix" ? .5 : state.view === "orbit" ? .2 : .12;
+  sim.force("x").x(d => d.tx).strength(strength);
+  sim.force("y").y(d => d.ty).strength(state.view === "matrix" ? .9 : strength);
+  sim.alpha(.9).restart();
+  if (reduced) {   // settle instantly: cool slowly over many silent ticks, then draw once
+    sim.stop().alpha(1).alphaDecay(.012);
+    for (let i = 0; i < 500; i++) sim.tick();
+    sim.alphaDecay(.2); tick();
+  }
+}
+
+function resize() {
+  const b = document.querySelector("main").getBoundingClientRect();
+  W = b.width; H = b.height;
+  clearDeco(); refresh();
+}
+addEventListener("resize", () => { clearTimeout(resize.t); resize.t = setTimeout(resize, 150); });
+
+readHash();
+d3.select("#slice").property("value", state.slice);
+d3.select("#q").property("value", state.q);
+resize();
+setView(state.view);
+if (state.sel) select(state.sel);
+})();
+</script>
+</body>
+</html>

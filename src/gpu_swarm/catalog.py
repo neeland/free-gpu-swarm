@@ -21,7 +21,7 @@ from __future__ import annotations
 import json
 import re
 import sys
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
 SCHEMA_VERSION = 1
@@ -38,6 +38,7 @@ class Source:
     url: str
     notes: str = ""
     verified: str | None = None  # YYYY-MM-DD the entry was last checked against the provider's page
+    free_gpus: str = ""          # GPUs you can get without paying (empty = none); see FREE_GPUS
 
     @property
     def id(self) -> str:
@@ -68,13 +69,13 @@ SOURCES: list[Source] = [
     # --- GPU marketplaces and neoclouds
     Source("RunPod", "marketplace", "RTX 3090/4090/5090, A6000, L40S, A100, H100, H200, B200", "-",
            "native:runpod", "https://www.runpod.io/pricing", "REST API v2; community + secure cloud", "2027-01-01"),
-    Source("Vast.ai", "marketplace", "consumer + datacenter GPUs from many hosts", "-", "native:vast",
+    Source("Vast.ai", "marketplace", "RTX 3090/4090/5090, A6000, L40S, A100, H100 from many hosts", "-", "native:vast",
            "https://vast.ai/pricing", "usually the cheapest $/h; pick reliable, verified hosts", "2027-01-01"),
     Source("Lambda", "cloud", "A10, A100, H100, GH200, B200", "-", "skypilot:lambda", "https://lambda.ai/pricing"),
     Source("Nebius", "cloud", "H100, H200, B200", "-", "skypilot:nebius", "https://nebius.com/prices"),
     Source("Fluidstack", "cloud", "A100, H100, H200", "-", "skypilot:fluidstack", "https://www.fluidstack.io"),
     Source("Cudo Compute", "cloud", "A40, A100, H100", "-", "skypilot:cudo", "https://www.cudocompute.com"),
-    Source("Shadeform", "marketplace", "aggregates ~20 GPU clouds behind one API", "-", "skypilot:shadeform",
+    Source("Shadeform", "marketplace", "A100, H100, H200, B200 from ~20 clouds behind one API", "-", "skypilot:shadeform",
            "https://www.shadeform.ai"),
     Source("Prime Intellect", "marketplace", "aggregated H100/A100 across providers", "-",
            "skypilot:primeintellect", "https://www.primeintellect.ai"),
@@ -84,7 +85,7 @@ SOURCES: list[Source] = [
            "https://www.together.ai", "exposed as Kubernetes"),
     Source("CoreWeave", "cloud", "H100, H200, GB200", "-", "skypilot:kubernetes", "https://www.coreweave.com",
            "via Kubernetes or Slurm (SUNK)"),
-    Source("TensorDock", "marketplace", "consumer + datacenter GPUs", "-", "agent", "https://www.tensordock.com",
+    Source("TensorDock", "marketplace", "RTX 4090, A6000, A100, H100", "-", "agent", "https://www.tensordock.com",
            "start a VM, paste the join line into its startup script"),
     Source("Hyperbolic", "marketplace", "H100, H200, RTX 4090", "-", "agent", "https://www.hyperbolic.ai"),
     Source("Thunder Compute", "cloud", "A100, H100 (virtualised)", "-", "agent", "https://www.thundercompute.com"),
@@ -92,7 +93,7 @@ SOURCES: list[Source] = [
            "https://sfcompute.com", "Kubernetes nodes: also skypilot:kubernetes"),
     Source("Salad", "marketplace", "consumer GPUs (RTX 30/40 series)", "-", "agent", "https://salad.com",
            "containers; set the join line as the container command"),
-    Source("Akash Network", "marketplace", "decentralised consumer + datacenter GPUs", "-", "agent",
+    Source("Akash Network", "marketplace", "decentralised: RTX 4090, A100, H100", "-", "agent",
            "https://akash.network", "SDL deployment running the join line"),
     # --- hyperscalers (your account, on-demand or spot)
     Source("AWS", "cloud", "T4 (g4dn), A10G (g5), L4 (g6), L40S, A100, H100, H200, Trainium", "-",
@@ -118,6 +119,61 @@ SOURCES: list[Source] = [
 ]
 
 
+# GPU families, matched in the free-text ``gpus`` field (order = display order, weakest first).
+FAMILIES: list[tuple[str, str, str]] = [  # (family, regex, tier)
+    ("Apple MPS", r"\bMPS\b", "entry"),
+    ("M4000", r"\bM4000\b", "entry"),
+    ("T4", r"\bT4\b", "entry"),
+    ("P100", r"\bP100\b", "entry"),
+    ("RTX consumer", r"RTX ?(30|40|50)\d0|RTX (3090|4090|5090)|consumer", "entry"),
+    ("L4", r"\bL4\b", "datacenter"),
+    ("A10", r"\bA10G?\b", "datacenter"),
+    ("A40", r"\bA40\b", "datacenter"),
+    ("A6000", r"A6000|RTX 6000 Ada|RTX PRO 6000", "datacenter"),
+    ("L40S", r"\bL40S\b", "datacenter"),
+    ("A100", r"\bA100\b", "datacenter"),
+    ("MI300X", r"MI300X", "frontier"),
+    ("H100", r"\bH100\b|GH200", "frontier"),
+    ("H200", r"\bH200\b", "frontier"),
+    ("B200", r"\bG?B200\b", "frontier"),
+    ("TPU", r"\bTPU", "frontier"),
+    ("Trainium", r"Trainium", "datacenter"),
+]
+TIERS = ("entry", "datacenter", "frontier", "any")
+
+
+def gpu_families(gpus: str) -> list[str]:
+    fams = [f for f, rx, _ in FAMILIES if re.search(rx, gpus)]
+    return fams or ["Any"]
+
+
+def best_tier(fams: list[str]) -> str:
+    tiers = [t for f, _, t in FAMILIES if f in fams]
+    for t in ("frontier", "datacenter", "entry"):
+        if t in tiers:
+            return t
+    return "any"
+
+
+# What you can actually get for free. Trial credits on hyperscalers usually exclude GPU quota, so they're not listed.
+FREE_GPUS: dict[str, str] = {
+    "Kaggle": "2x T4, P100, TPU v5e-8",
+    "Google Colab": "T4",
+    "Lightning AI": "T4, L4 (monthly credits)",
+    "Hugging Face ZeroGPU": "H200 slices (inference only)",
+    "Paperspace Gradient": "M4000",
+    "SageMaker Studio Lab": "T4",
+    "Google TPU Research Cloud": "TPU (by application)",
+    "Modal": "any, up to $30/month",
+    "This machine": "whatever you have",
+    "SSH hosts": "whatever you have",
+    "Kubernetes cluster": "whatever you have",
+    "Slurm / HPC cluster": "your allocation",
+    "Anything else": "whatever you have",
+}
+SOURCES = [replace(s, free_gpus=FREE_GPUS.get(s.name, "")) for s in SOURCES]
+
+
 def sources(kind: str | None = None, route: str | None = None) -> list[Source]:
     out = SOURCES
     if kind:
@@ -141,7 +197,16 @@ def format_catalog(rows: list[Source]) -> str:
 
 
 def as_dicts(rows: list[Source]) -> list[dict]:
-    return [{"id": s.id, **asdict(s)} for s in rows]
+    """Stable JSON form, with derived fields (gpu_families, tier, has_free_tier, route_type, backend)."""
+    out = []
+    for s in rows:
+        fams = gpu_families(s.gpus)
+        free_fams = gpu_families(s.free_gpus) if s.free_gpus else []
+        rt, _, target = s.route.partition(":")
+        out.append({"id": s.id, **asdict(s), "gpu_families": fams, "tier": best_tier(fams),
+                    "free_gpu_families": free_fams, "free_tier": best_tier(free_fams) if free_fams else None,
+                    "has_free_gpus": bool(s.free_gpus), "route_type": rt, "backend": target or None})
+    return out
 
 
 DATA_DIR = Path(__file__).resolve().parents[2] / "data"
@@ -159,6 +224,8 @@ def document() -> dict:
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     text = json.dumps(document(), indent=2, ensure_ascii=False) + "\n"
+    if "--site" in argv:
+        write_site()
     if "--write" in argv:
         DATA_DIR.mkdir(exist_ok=True)
         (DATA_DIR / "gpu-sources.json").write_text(text, encoding="utf-8")
@@ -166,6 +233,23 @@ def main(argv: list[str] | None = None) -> int:
     else:
         sys.stdout.write(text)
     return 0
+
+
+SITE = Path(__file__).resolve().parents[2] / "site" / "index.html"
+_BEGIN, _END = "<!--DATA-BEGIN-->", "<!--DATA-END-->"
+
+
+def site_data_block() -> str:
+    data = json.dumps(document(), ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
+    return f'{_BEGIN}<script id="gpu-data" type="application/json">{data}</script>{_END}'
+
+
+def write_site(path: Path = SITE) -> None:
+    """Embed the catalog into the explorer page, so it works from file:// and as a static HF Space."""
+    html = path.read_text(encoding="utf-8")
+    a, b = html.index(_BEGIN), html.index(_END) + len(_END)
+    path.write_text(html[:a] + site_data_block() + html[b:], encoding="utf-8")
+    print(f"embedded {len(SOURCES)} sources into {path}")
 
 
 if __name__ == "__main__":
