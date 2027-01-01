@@ -102,6 +102,9 @@ def test_single_worker_with_plain_outer_step_equals_plain_training(tmp_path):
 
 
 def test_three_concurrent_workers_converge_and_all_contribute(tmp_path):
+    # How far loss falls depends on how the three threads interleave (it sets each merge's staleness).
+    # Measured over 20 runs each with random stalls to mimic slow CI runners: 300 steps gave 12.8x at worst,
+    # 600 steps gave 19x at worst (p10 51x). So: 600 steps and a 10x bar, about 2x margin on the worst case.
     w_true = toy_problem()
     cfg = make_cfg(tmp_path)
     # seed the swarm first so all three join the same global model
@@ -110,7 +113,7 @@ def test_three_concurrent_workers_converge_and_all_contribute(tmp_path):
     start_loss = loss_of(seed_model, w_true)
 
     res = {}
-    threads = [threading.Thread(target=run_worker, args=(make_cfg(tmp_path, worker_name=f"w{i}"), w_true, i, 300, res))
+    threads = [threading.Thread(target=run_worker, args=(make_cfg(tmp_path, worker_name=f"w{i}"), w_true, i, 600, res))
                for i in range(3)]
     for t in threads:
         t.start()
@@ -118,12 +121,12 @@ def test_three_concurrent_workers_converge_and_all_contribute(tmp_path):
         t.join()
 
     st = LocalStore(f"{tmp_path}/swarm").read().state
-    assert st["merges"] == 3 * 15
+    assert st["merges"] == 3 * 30
     assert {"w0", "w1", "w2"} <= set(st["workers"])
-    assert all(st["workers"][f"w{i}"]["merges"] == 15 for i in range(3))
+    assert all(st["workers"][f"w{i}"]["merges"] == 30 for i in range(3))
     final = torch.nn.Linear(8, 1)
     Swarm(make_cfg(tmp_path)).join(final)
-    assert loss_of(final, w_true) < start_loss / 20
+    assert loss_of(final, w_true) < start_loss / 10
 
 
 def test_max_tokens_stops_swarm(tmp_path):
