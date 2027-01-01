@@ -125,6 +125,46 @@ def outer_step(theta: dict, momentum: dict | None, delta: dict, weight: float,
     return new_theta, new_m
 
 
+BUF_PREFIX = "buf::"  # Delayed Nesterov's pseudo-gradient buffer rides along in the momentum file
+
+
+def delayed_nesterov_step(theta: dict, state: dict | None, delta: dict, weight: float, lr: float, mu: float,
+                          every: int, count: int, c: float = 0.0) -> tuple[dict, dict, int, bool]:
+    """Delayed Nesterov outer step (Liu et al. 2024, "Asynchronous Local-SGD", Algorithm 3).
+
+    Applying Nesterov once per incoming pseudo-gradient amplifies the step when several workers
+    report at about the same time (staleness ~ workers-1 on every merge), and can diverge.
+    Instead, between momentum updates take a plain step on the (weighted) pseudo-gradient and add
+    it to a buffer; every ``every`` merges fold the buffer into the momentum and take the Nesterov
+    step. ``c`` in [0, 1/every] spreads some momentum over the in-between steps (0 = paper default).
+    With ``every=1`` this is exactly classic Nesterov (:func:`outer_step`).
+
+    ``state`` holds momentum under the parameter names and the buffer under ``buf::<name>``.
+    Returns (new_theta, new_state, new_count, momentum_was_updated).
+    """
+    import torch
+
+    state = state or {}
+    new_theta, new_state = {}, {}
+    count += 1
+    boundary = count >= max(1, every)
+    for k, d in delta.items():
+        g = d * weight
+        m = state.get(k)
+        m = torch.zeros_like(g) if m is None else m
+        buf = state.get(BUF_PREFIX + k)
+        buf = g.clone() if buf is None else buf + g
+        if boundary:
+            m = mu * m + buf
+            new_theta[k] = theta[k] - lr * ((1 - c * every + c) * mu * m + g)
+            buf = torch.zeros_like(g)
+        else:
+            new_theta[k] = theta[k] - lr * (c * mu * m + g)
+        new_state[k] = m
+        new_state[BUF_PREFIX + k] = buf
+    return new_theta, new_state, (0 if boundary else count), boundary
+
+
 # ---------------------------------------------------------------- log shipping
 
 class LogShipper:
@@ -214,6 +254,10 @@ class SwarmConfig:
     outer_lr: float = 0.7
     outer_momentum: float = 0.9
     nesterov: bool = True
+    # "delayed_nesterov" (default for new swarms): stable when workers report at similar times.
+    # "nesterov": the classic per-merge step (what swarms created before 0.2 keep using).
+    outer_algo: str = "delayed_nesterov"
+    outer_every: int | None = None  # momentum update every N merges; None = number of active workers
     staleness_power: float = 0.5
     max_tokens: int | None = None            # whole swarm stops at this many global tokens
     worker_name: str | None = None
@@ -459,7 +503,9 @@ class Swarm:
         st = {
             "version": 0, "tokens": 0, "merges": 0, "ref_tokens": None,
             "outer": {"lr": self.cfg.outer_lr, "momentum": self.cfg.outer_momentum,
-                      "nesterov": self.cfg.nesterov, "staleness_power": self.cfg.staleness_power},
+                      "nesterov": self.cfg.nesterov, "staleness_power": self.cfg.staleness_power,
+                      "algo": self.cfg.outer_algo if self.cfg.nesterov else "nesterov",
+                      "every": self.cfg.outer_every, "count": 0},
             "max_tokens": self.cfg.max_tokens, "stop": False, "done": False,
             "hparams": self.hparams, "created_at": now, "workers": {}, "history": [], "shard_count": 1,
             "job_id": os.environ.get("GPU_SWARM_JOB_ID"),
@@ -492,7 +538,14 @@ class Swarm:
                 ref = st.get("ref_tokens") or tokens
                 active = self._active_workers(st, now)
                 weight = min(1.0, tokens / ref) / active / (1 + staleness) ** o["staleness_power"]
-                new_theta, new_mom = outer_step(theta, mom, delta, weight, o["lr"], o["momentum"], o["nesterov"])
+                if o.get("algo") == "delayed_nesterov":
+                    every = int(o.get("every") or active)
+                    new_theta, new_mom, o["count"], _ = delayed_nesterov_step(
+                        theta, mom, delta, weight, o["lr"], o["momentum"], every, int(o.get("count", 0)))
+                else:  # swarms created before 0.2, or nesterov=False
+                    new_theta, new_mom = outer_step(theta, {k: v for k, v in (mom or {}).items()
+                                                            if not k.startswith(BUF_PREFIX)} or None,
+                                                    delta, weight, o["lr"], o["momentum"], o["nesterov"])
 
                 tmp = Path(tempfile.mkdtemp(prefix="gpu-swarm-merge-"))
                 _save(new_theta, str(tmp / "w.safetensors"))

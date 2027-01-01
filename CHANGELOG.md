@@ -20,6 +20,11 @@ project uses [Semantic Versioning](https://semver.org/).
 - Free compute only by default, per accelerator. Paid needs `--allow-paid` and `--budget-usd`.
 
 ### Fixed
+- **Async DiLoCo diverged when workers ran at similar speeds.** In strict rotation every merge has
+  staleness N−1, and per-merge Nesterov amplified the step (found by CI on 2-CPU runners: 1.9× loss
+  reduction instead of 300×). New swarms use Delayed Nesterov (Liu et al., 2024, Alg. 3), with momentum
+  updated every N = active-workers merges. A toy test shows classic diverging for 3–16 workers while
+  Delayed converges. Existing swarms keep their recorded optimizer.
 - Remote installs used the pip spec `git+https://...[train]`, which pip can't clone. They now use
   `free-gpu-swarm[train] @ git+https://...`.
 - Colab CLI install hint (`google-colab-cli`).

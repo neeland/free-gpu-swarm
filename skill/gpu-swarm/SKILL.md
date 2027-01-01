@@ -127,8 +127,9 @@ for items that have no file.
   under what the session can upload in about a minute.
 - `--global-batch` is **per worker**. Each worker scales accumulation to fit its GPU count, so a
   2xT4 Kaggle worker and a 1xT4 Colab worker take steps of the same size.
-- `--outer-lr 0.7 --outer-momentum 0.9` are the DiLoCo defaults. With 4 or more workers merging
-  often, if loss spikes after merges, lower momentum to 0.5 (async Nesterov is the fragile part).
+- `--outer-lr 0.7 --outer-momentum 0.9` are the DiLoCo defaults. The outer step is Delayed Nesterov
+  (momentum updated every N = active workers merges), which stays stable when workers report in lockstep.
+  Classic per-merge Nesterov diverges in that case, and swarms created before 0.2 still use it.
 - `--max-tokens`: a token goal for the whole swarm. Workers stop once the global count passes it.
 - Precision is picked per GPU (bf16 on Ampere and newer, fp16 on T4, fp32 on Maxwell/M4000). The
   global weights are always fp32, so mixing GPUs is fine.

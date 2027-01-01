@@ -102,9 +102,9 @@ def test_single_worker_with_plain_outer_step_equals_plain_training(tmp_path):
 
 
 def test_three_concurrent_workers_converge_and_all_contribute(tmp_path):
-    # How far loss falls depends on how the three threads interleave (it sets each merge's staleness).
-    # Measured over 20 runs each with random stalls to mimic slow CI runners: 300 steps gave 12.8x at worst,
-    # 600 steps gave 19x at worst (p10 51x). So: 600 steps and a 10x bar, about 2x margin on the worst case.
+    # How the threads interleave sets each merge's staleness. On a 2-CPU Linux runner they fall into strict
+    # rotation (staleness 2 on every merge), which made classic per-merge Nesterov diverge (1.9x). Delayed
+    # Nesterov gives 300-500x there; 600 steps and a 10x bar leave a wide margin on every interleaving seen.
     w_true = toy_problem()
     cfg = make_cfg(tmp_path)
     # seed the swarm first so all three join the same global model
@@ -161,3 +161,49 @@ def test_budget_triggers_final_sync(tmp_path):
     sw.leave(model)
     st = LocalStore(f"{tmp_path}/swarm").read().state
     assert steps == 10 and st["merges"] == 1 and sw.stopped_reason == "session budget"
+
+
+def test_delayed_nesterov_every_1_is_classic_nesterov():
+    from gpu_swarm.swarm import delayed_nesterov_step
+
+    theta = {"w": torch.tensor([1.0, -2.0])}
+    mom = {"w": torch.tensor([0.3, 0.1])}
+    delta = {"w": torch.tensor([0.5, 0.25])}
+    a, ma = outer_step(theta, mom, delta, weight=0.7, lr=0.7, mu=0.9)
+    b, mb, count, updated = delayed_nesterov_step(theta, mom, delta, weight=0.7, lr=0.7, mu=0.9, every=1, count=0)
+    assert updated and count == 0
+    assert torch.allclose(a["w"], b["w"]) and torch.allclose(ma["w"], mb["w"])
+
+
+def test_delayed_nesterov_survives_lockstep_workers_that_break_classic_nesterov():
+    """N workers reporting in strict rotation (staleness N-1 on every merge): the pattern CI found.
+
+    Each pseudo-gradient is 10 local GD steps on |x - x*|^2 from the global the worker last pulled,
+    merged with the real weight (1/N, discounted by staleness^0.5). Classic per-merge Nesterov diverges
+    for 3..16 workers; Delayed Nesterov converges for all of them.
+    """
+    from gpu_swarm.swarm import delayed_nesterov_step
+
+    def run(algo, n, rounds=300, inner=10, lr_in=0.1, lr=0.7, mu=0.9):
+        target = torch.tensor([3.0, -1.0])
+        theta = {"w": torch.zeros(2)}
+        state, count, version = None, 0, 0
+        base, base_v = [dict(theta) for _ in range(n)], [0] * n
+        for _ in range(rounds):
+            for i in range(n):
+                x = base[i]["w"].clone()
+                for _ in range(inner):
+                    x = x - lr_in * 2 * (x - target)
+                delta = {"w": base[i]["w"] - x}
+                weight = 1 / n / (1 + version - base_v[i]) ** 0.5
+                if algo == "classic":
+                    theta, state = outer_step(theta, state, delta, weight, lr, mu)
+                else:
+                    theta, state, count, _ = delayed_nesterov_step(theta, state, delta, weight, lr, mu, n, count)
+                version += 1
+                base[i], base_v[i] = dict(theta), version
+        return float(torch.norm(theta["w"] - target))
+
+    for n in (3, 8, 16):
+        assert run("delayed", n) < 1e-3, n
+        assert run("classic", n) > 1.0, n

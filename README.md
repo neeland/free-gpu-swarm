@@ -165,8 +165,11 @@ Check each provider's terms of service before you use it: some free tiers limit 
 
 - Every sync uploads fp32 weights + momentum (≈ 8 bytes/param, about 1.1 GB for 135M). That is
   fine for models up to roughly 1B params on these connections. Beyond that, raise `--sync-minutes`.
-- Async Nesterov can be unstable with many workers merging often. If loss spikes after merges,
-  lower `--outer-momentum` to about 0.5.
+- The outer optimizer is **Delayed Nesterov** (Liu et al., 2024, Algorithm 3). Workers of similar
+  speed fall into a rotation where every merge is N−1 versions stale, and applying Nesterov once per
+  merge then amplifies the step until training diverges. We reproduced this in CI: loss fell only 1.9×
+  instead of 300×. Delayed Nesterov takes plain steps and updates the momentum once every N merges
+  (N = active workers). Swarms created before 0.2 keep the classic step.
 - Inner optimizer state (AdamW moments) stays on each worker and is lost when its session ends.
   The next session re-warms it (`--warmup`), as in DiLoCo.
 
