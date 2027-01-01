@@ -43,7 +43,7 @@ vast = ["vastai"]
 modal = ["modal"]
 skypilot = ["skypilot"]
 clouds = ["kaggle>=1.6", "six", "lightning-sdk", "vastai", "modal", "skypilot"]
-dev = ["pytest>=8", "torch>=2.1", "ruff>=0.6"]
+dev = ["pytest>=8", "torch>=2.1", "numpy>=1.24", "ruff>=0.6"]
 
 [project.urls]
 Homepage = "https://github.com/neeland/free-gpu-swarm"
